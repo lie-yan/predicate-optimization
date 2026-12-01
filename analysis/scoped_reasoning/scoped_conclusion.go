@@ -31,7 +31,7 @@ type ScopedConclusion struct {
 	truth foundation.Optional[foundation.TruthValue]
 	// restricted is present only for RestrictedDomain.
 	restricted foundation.Optional[*InputDomain]
-	// assumptions retains outcome labels, including the selected restriction outcome.
+	// assumptions shares immutable domain dependencies, including restriction outcomes.
 	assumptions []*OutcomeAssumption
 }
 
@@ -47,6 +47,18 @@ func (c ScopedConclusion) Truth() foundation.Optional[foundation.TruthValue] {
 func (c ScopedConclusion) RestrictedDomain() foundation.Optional[*InputDomain] {
 	c.assertConstructed()
 	return c.restricted
+}
+
+// AssumptionCount returns the number of dependencies in retained order.
+func (c ScopedConclusion) AssumptionCount() int {
+	c.assertConstructed()
+	return len(c.assumptions)
+}
+
+// AssumptionAt returns a shared immutable dependency; an out-of-range index panics.
+func (c ScopedConclusion) AssumptionAt(index int) *OutcomeAssumption {
+	c.assertConstructed()
+	return c.assumptions[index]
 }
 
 // Assumptions returns an owned slice sharing immutable labeled dependencies.

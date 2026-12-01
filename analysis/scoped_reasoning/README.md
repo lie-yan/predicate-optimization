@@ -159,7 +159,7 @@ Set-operation errors propagate immediately. The initial emptiness check prevents
 
 For `x < 20`, inputs `{1, 3}` prove True, `{30}` proves False, and `{1, 30}` has no uniform result. Inputs `{1, NULL}` likewise have no uniform result; `{NULL}` proves Null. An empty input region is Unreachable. NULL membership belongs to the contextual input set; the reference keeps its original nullable Type.
 
-The proof copies the input dependencies. It does not add the analyzed predicate as a premise, because it has established the outcome without assuming that predicate true. If the domain overapproximates actual inputs, an absent proof over that larger domain does not establish variation over the actual inputs.
+The proof shares the input domain’s immutable dependencies. It does not add the analyzed predicate as a premise, because it has established the outcome without assuming that predicate true. If the domain overapproximates actual inputs, an absent proof over that larger domain does not establish variation over the actual inputs.
 
 ### ProveNonFalse: exclude False without requiring uniform truth
 
@@ -298,7 +298,7 @@ Each `Scope` registers its own premise occurrences. `InputDomain` rejects premis
 
 The private records in [premise.go](premise.go) and [scope.go](scope.go) make identity checks simple pointer comparisons. They avoid requiring expressions or caller-provided column IDs to be comparable Go map keys. The `marker byte` makes the scope identity allocation nonzero-sized: Go permits pointers to distinct zero-sized variables to compare equal.
 
-Tokens are shared as immutable objects. Their identity is independent of expression equality and value-set compatibility. `InputDomain` copies its dependency slice, deduplicates entries by occurrence identity and outcome in first-occurrence order and returns a fresh slice from `Assumptions()`.
+Tokens are shared as immutable objects. Their identity is independent of expression equality and value-set compatibility. `InputDomain` copies its dependency slice, deduplicates entries by occurrence identity and outcome in first-occurrence order and returns a fresh slice from `Assumptions()`. Conclusions share these immutable internal slices. Both domains and conclusions provide `AssumptionCount()` and `AssumptionAt(index)` for ordered inspection without copying; indexed access panics outside the retained range.
 
 ## Construction contracts and proof responsibility
 

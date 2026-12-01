@@ -188,7 +188,7 @@ func TestScopedRepresentationsPreconditions(t *testing.T) {
 		_, _ = scoped_reasoning.NewInputDomain(scope, operand, &input_value_set.InputValueSet{}, nil)
 	})
 	for _, bad := range []*scoped_reasoning.InputDomain{nil, {}} {
-		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.InputSet().NonNullValues() }, func() { bad.InputSet() }, func() { bad.InputSet().IncludesNull() }, func() { bad.Assumptions() }} {
+		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.InputSet().NonNullValues() }, func() { bad.InputSet() }, func() { bad.InputSet().IncludesNull() }, func() { bad.Assumptions() }, func() { bad.AssumptionCount() }, func() { bad.AssumptionAt(0) }} {
 			expectAssertion(t, call)
 		}
 	}

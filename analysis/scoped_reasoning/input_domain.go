@@ -83,6 +83,18 @@ func (d *InputDomain) InputSet() *input_value_set.InputValueSet {
 	return d.inputSet
 }
 
+// AssumptionCount returns the number of dependencies in retained order.
+func (d *InputDomain) AssumptionCount() int {
+	d.assertConstructed()
+	return len(d.assumptions)
+}
+
+// AssumptionAt returns a shared immutable dependency; an out-of-range index panics.
+func (d *InputDomain) AssumptionAt(index int) *OutcomeAssumption {
+	d.assertConstructed()
+	return d.assumptions[index]
+}
+
 // Assumptions returns an owned slice sharing immutable labeled dependencies.
 func (d *InputDomain) Assumptions() []*OutcomeAssumption {
 	d.assertConstructed()

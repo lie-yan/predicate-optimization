@@ -474,7 +474,7 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(summary, input, bad, foundation.True) })
 	}
 	var zero scoped_reasoning.ScopedConclusion
-	for _, call := range []func(){func() { zero.Kind() }, func() { zero.Summary() }, func() { zero.InputDomain() }, func() { zero.Scope() }, func() { zero.Truth() }, func() { zero.RestrictedDomain() }, func() { zero.Assumptions() }} {
+	for _, call := range []func(){func() { zero.Kind() }, func() { zero.Summary() }, func() { zero.InputDomain() }, func() { zero.Scope() }, func() { zero.Truth() }, func() { zero.RestrictedDomain() }, func() { zero.Assumptions() }, func() { zero.AssumptionCount() }, func() { zero.AssumptionAt(0) }} {
 		expectAssertion(t, call)
 	}
 }

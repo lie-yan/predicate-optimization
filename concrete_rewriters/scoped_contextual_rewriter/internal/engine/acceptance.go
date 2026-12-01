@@ -60,11 +60,10 @@ func (a *RewriteAttempt) checkAttempt() error {
 	if !a.scope.EqualsTo(a.premise.Scope()) || !a.scope.EqualsTo(a.input.Scope()) || a.premise.Expression() != a.guard.Expression || !a.input.Operand().EqualsTo(a.guard.Summary.Operand()) {
 		return invalidAcceptance("guard, premise, scope and input disagree")
 	}
-	assumptions := a.input.Assumptions()
-	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != foundation.True {
+	if a.input.AssumptionCount() != 1 || !a.input.AssumptionAt(0).Premise().EqualsTo(a.premise) || a.input.AssumptionAt(0).Outcome() != foundation.True {
 		return invalidAcceptance("input must depend on exactly the retained guard premise")
 	}
-	if !a.original.Scope().EqualsTo(a.scope) || !a.original.Operand().EqualsTo(a.input.Operand()) || len(a.original.Assumptions()) != 0 {
+	if !a.original.Scope().EqualsTo(a.scope) || !a.original.Operand().EqualsTo(a.input.Operand()) || a.original.AssumptionCount() != 0 {
 		return invalidAcceptance("original inputs disagree with the attempt")
 	}
 	if err := a.checkBranchProof(a.trueRestriction, a.guard.Expression, a.original, foundation.True); err != nil {
@@ -97,8 +96,7 @@ func (a *RewriteAttempt) checkAttempt() error {
 	if nullRestriction.Kind() != scoped_reasoning.RestrictedDomain || !present || !domain.Scope().EqualsTo(a.scope) || !domain.Operand().EqualsTo(a.input.Operand()) {
 		return invalidAcceptance("NULL restriction has a foreign domain")
 	}
-	assumptions = domain.Assumptions()
-	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != foundation.Null {
+	if domain.AssumptionCount() != 1 || !domain.AssumptionAt(0).Premise().EqualsTo(a.premise) || domain.AssumptionAt(0).Outcome() != foundation.Null {
 		return invalidAcceptance("NULL domain does not depend on the retained guard=NULL")
 	}
 	return nil

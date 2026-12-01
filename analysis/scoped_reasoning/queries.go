@@ -19,7 +19,7 @@ func ProveUniformTruth(summary *facts.PredicateSummary, input *InputDomain) (fou
 	if err := checkOperand(summary, input); err != nil {
 		return absent, err
 	}
-	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.Assumptions()}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.assumptions}
 	region := input.InputSet()
 	empty, err := region.IsEmpty()
 	if err != nil {
@@ -74,7 +74,7 @@ func ProveNonFalse(summary *facts.PredicateSummary, input *InputDomain) (foundat
 	if err := checkOperand(summary, input); err != nil {
 		return absent, err
 	}
-	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.Assumptions()}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.assumptions}
 	empty, err := input.InputSet().IsEmpty()
 	if err != nil {
 		return absent, err
@@ -143,7 +143,7 @@ func RestrictToOutcome(summary *facts.PredicateSummary, input *InputDomain, cond
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
-	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: restricted.Assumptions()}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: restricted.assumptions}
 	empty, err := possible.IsEmpty()
 	if err != nil {
 		return ScopedConclusion{}, err

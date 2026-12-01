@@ -120,8 +120,7 @@ func (a *RewriteAttempt) checkBranchDomain(proof scoped_reasoning.ScopedConclusi
 	if proof.InputDomain() != domain {
 		return invalidAcceptance("certificate uses a different branch domain")
 	}
-	assumptions := proof.Assumptions()
-	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != outcome {
+	if proof.AssumptionCount() != 1 || !proof.AssumptionAt(0).Premise().EqualsTo(a.premise) || proof.AssumptionAt(0).Outcome() != outcome {
 		return invalidAcceptance("certificate has foreign or wrong-outcome assumptions")
 	}
 	return nil

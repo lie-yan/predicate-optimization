@@ -102,8 +102,7 @@ func (a *RewriteAttempt) NewStep(context RewriteContext, source, before, after e
 		if !proof.Summary().Operand().EqualsTo(a.input.Operand()) {
 			return invalid("conclusion describes a different operand")
 		}
-		assumptions := proof.Assumptions()
-		if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != foundation.True || !assumptions[0].Scope().EqualsTo(a.scope) {
+		if proof.AssumptionCount() != 1 || !proof.AssumptionAt(0).Premise().EqualsTo(a.premise) || proof.AssumptionAt(0).Outcome() != foundation.True || !proof.AssumptionAt(0).Scope().EqualsTo(a.scope) {
 			return invalid("conclusion does not depend on this attempt's guard premise")
 		}
 		truth, present := proof.Truth().Get()

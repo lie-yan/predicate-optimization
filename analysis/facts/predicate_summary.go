@@ -5,6 +5,7 @@ package facts
 import (
 	"fmt"
 
+	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -12,18 +13,17 @@ import (
 	"github.com/lie-yan/predicate-optimization/types"
 )
 
-// PredicateSummary describes a predicate that is total and two-valued on
-// non-null operand inputs. TrueSet records where it is true; all other non-null
-// inputs yield false. NullTruth records the outcome on null input, when admitted.
-// Exactness is a producer obligation, not something construction can prove.
-// Instances share immutable inputs. Use NewPredicateSummary; the zero value is invalid.
+// PredicateSummary stores exact True and NULL input regions for one operand.
+// The legacy constructor admits only two-valued results on non-null inputs.
+// Exactness is a producer obligation; construction checks representation only.
+// Inputs are immutable and shared. The zero value is invalid.
 type PredicateSummary struct {
 	// operand identifies the referenced input whose values the summary constrains.
 	operand *expressions.ReferenceExpression
-	// trueSet contains exactly the non-null operand values for which the predicate is true.
-	trueSet value_set.ValueSet
-	// nullTruth records the predicate's outcome on null input and is present exactly when the operand is nullable.
-	nullTruth foundation.Optional[foundation.TruthValue]
+	// trueSet contains all operand inputs producing True, including NULL when applicable.
+	trueSet *outcome_set.OutcomeSet
+	// nullSet contains all operand inputs producing NULL; currently empty or null-only.
+	nullSet *outcome_set.OutcomeSet
 	// resultType preserves the source predicate's Boolean type, including its declared nullability.
 	resultType *types.BoolType
 	// source retains the original predicate expression described by this summary.
@@ -36,6 +36,8 @@ type PredicateSummary struct {
 // a Null outcome requires a nullable Boolean source Type. Result Type is taken
 // directly from source, preserving conservative nullability. Existing operands,
 // sets, expressions and Types must be valid and immutable; nil inputs assert.
+// The legacy arguments are converted to parallel outcome sets. Deriving the empty
+// non-null NULL region uses trueSet.Difference(trueSet); set errors propagate.
 func NewPredicateSummary(operand *expressions.ReferenceExpression, trueSet value_set.ValueSet, nullTruth foundation.Optional[foundation.TruthValue], source expressions.Expression) (*PredicateSummary, error) {
 	assertions.NotNilPointer(operand)
 	assertions.NotNil(trueSet)
@@ -62,19 +64,69 @@ func NewPredicateSummary(operand *expressions.ReferenceExpression, trueSet value
 			return nil, fmt.Errorf("invalid NullTruth: %d", truth)
 		}
 	}
-	return &PredicateSummary{operand: operand, trueSet: trueSet, nullTruth: nullTruth, resultType: resultType, source: source}, nil
+	// Self-difference derives an empty set using the input's representation and
+	// factory. No new factory or execution provider is introduced.
+	empty, err := trueSet.Difference(trueSet)
+	if err != nil {
+		return nil, err
+	}
+	trueOutcome, err := outcome_set.NewOutcomeSet(operand.Type(), trueSet, present && truth == foundation.True)
+	if err != nil {
+		return nil, err
+	}
+	nullOutcome, err := outcome_set.NewOutcomeSet(operand.Type(), empty, present && truth == foundation.Null)
+	if err != nil {
+		return nil, err
+	}
+	// The non-null NULL region is empty and the two NULL membership bits are
+	// mutually exclusive, establishing disjointness by construction.
+	return &PredicateSummary{operand: operand, trueSet: trueOutcome, nullSet: nullOutcome, resultType: resultType, source: source}, nil
 }
 
+// Operand returns the shared reference whose full domain the sets describe.
 func (s *PredicateSummary) Operand() *expressions.ReferenceExpression {
 	s.assertConstructed()
 	return s.operand
 }
-func (s *PredicateSummary) TrueSet() value_set.ValueSet { s.assertConstructed(); return s.trueSet }
+
+// TrueOutcomeSet returns the exact True region over the full operand universe.
+func (s *PredicateSummary) TrueOutcomeSet() *outcome_set.OutcomeSet {
+	s.assertConstructed()
+	return s.trueSet
+}
+
+// NullOutcomeSet returns the exact NULL-result region, not an unknown analysis.
+func (s *PredicateSummary) NullOutcomeSet() *outcome_set.OutcomeSet {
+	s.assertConstructed()
+	return s.nullSet
+}
+
+// TrueSet is the legacy non-null True region; use TrueOutcomeSet for full inputs.
+func (s *PredicateSummary) TrueSet() value_set.ValueSet {
+	s.assertConstructed()
+	return s.trueSet.NonNullValues()
+}
+
+// NullTruth derives the result at the NULL input; absent for non-nullable operands.
+// This compatibility view does not describe results at non-null inputs.
 func (s *PredicateSummary) NullTruth() foundation.Optional[foundation.TruthValue] {
 	s.assertConstructed()
-	return s.nullTruth
+	if s.operand.Type().Nullability() == foundation.NonNull {
+		return foundation.Optional[foundation.TruthValue]{}
+	}
+	if s.trueSet.IncludesNull() {
+		return foundation.Some(foundation.True)
+	}
+	if s.nullSet.IncludesNull() {
+		return foundation.Some(foundation.Null)
+	}
+	return foundation.Some(foundation.False)
 }
-func (s *PredicateSummary) Type() types.Type               { s.assertConstructed(); return s.resultType }
+
+// Type returns the original Boolean result Type, preserving conservative nullability.
+func (s *PredicateSummary) Type() types.Type { s.assertConstructed(); return s.resultType }
+
+// Source returns the original predicate described by the summary.
 func (s *PredicateSummary) Source() expressions.Expression { s.assertConstructed(); return s.source }
 
 func (s *PredicateSummary) assertConstructed() {

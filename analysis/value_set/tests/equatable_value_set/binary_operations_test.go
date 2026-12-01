@@ -137,7 +137,7 @@ func TestDisjointExclusionsCoverFiniteUniverse(t *testing.T) {
 	}
 }
 
-func TestDisjointFloatIdentityAndSelfDifference(t *testing.T) {
+func TestFiniteQueriesFloatIdentityAndSelfDifference(t *testing.T) {
 	for _, width := range []types.FloatWidth{types.Float32, types.Float64} {
 		typ := testutil.Must(types.NewFloatType(width, foundation.NonNull))
 		values := []valueinterfaces.Value{}
@@ -155,17 +155,55 @@ func TestDisjointFloatIdentityAndSelfDifference(t *testing.T) {
 				t.Fatal("self-difference lost ordering")
 			}
 			for _, b := range sets {
-				want := true
+				want, subset, equal := true, true, true
 				// The finite list plus an unlisted value represents every membership class.
 				probes := append(append([]valueinterfaces.Value{}, values...), testutil.Must(testbedvalues.NewFloat(typ, 1)))
 				for _, v := range probes {
-					if testutil.Must(a.Set.Contains(v)) && testutil.Must(b.Set.Contains(v)) {
-						want = false
-						break
-					}
+					av, bv := testutil.Must(a.Set.Contains(v)), testutil.Must(b.Set.Contains(v))
+					want = want && (!av || !bv)
+					subset = subset && (!av || bv)
+					equal = equal && av == bv
 				}
-				if testutil.Must(a.Set.IsDisjointFrom(b.Set)) != want {
-					t.Fatal("disjointness changed NaN, infinity or signed-zero membership")
+				if testutil.Must(a.Set.IsDisjointFrom(b.Set)) != want || testutil.Must(a.Set.IsSubsetOf(b.Set)) != subset || testutil.Must(a.Set.EqualsTo(b.Set)) != equal {
+					t.Fatal("query changed NaN, infinity or signed-zero membership")
+				}
+			}
+		}
+	}
+}
+
+func TestFiniteQueriesUniversePartitions(t *testing.T) {
+	integer := testutil.Must(types.NewIntType(types.Int8, foundation.NonNull))
+	limit := uint64(1)
+	text := testutil.Must(types.NewVarCharType(&limit, foundation.NonNull))
+	for _, typ := range []types.Type{integer, text} {
+		var universe []valueinterfaces.Value
+		if typ == text {
+			universe = append(universe, testutil.Must(testbedvalues.NewVarChar(text, "")))
+		}
+		for i := 0; i < 256; i++ {
+			if typ == integer {
+				universe = append(universe, testutil.Must(testbedvalues.NewInteger(integer, int64(i)-128)))
+			} else {
+				universe = append(universe, testutil.Must(testbedvalues.NewVarChar(text, string([]byte{byte(i)}))))
+			}
+		}
+		split := len(universe) / 2
+		var sets []value_set.ValueSet
+		for _, entries := range [][]valueinterfaces.Value{nil, universe, universe[:split], universe[split:], universe[split-1:], universe[split+1:]} {
+			included := testutil.Must(equatable.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, entries))
+			sets = append(sets, included, testutil.Must(included.Complement()))
+		}
+		for _, a := range sets {
+			for _, b := range sets {
+				subset, equal := true, true
+				for _, v := range universe {
+					av, bv := testutil.Must(a.Contains(v)), testutil.Must(b.Contains(v))
+					subset = subset && (!av || bv)
+					equal = equal && av == bv
+				}
+				if testutil.Must(a.IsSubsetOf(b)) != subset || testutil.Must(a.EqualsTo(b)) != equal {
+					t.Fatal("query changed universe partition semantics", typ, a, b)
 				}
 			}
 		}

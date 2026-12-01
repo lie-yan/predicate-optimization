@@ -101,6 +101,27 @@ func (s *EquatableValueSet) Difference(other value_set.ValueSet) (value_set.Valu
 }
 
 func (s *EquatableValueSet) IsSubsetOf(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: difference", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		shared := s.elements.intersectionSize(right.elements)
+		switch {
+		case s.isInclusion && right.isInclusion:
+			return shared == len(s.elements.values), nil
+		case s.isInclusion:
+			return shared == 0, nil
+		case !right.isInclusion:
+			return shared == len(right.elements.values), nil
+		default:
+			// U\A is contained in B exactly when A union B covers U.
+			count := uint64(len(s.elements.values)) + uint64(len(right.elements.values)) - uint64(shared)
+			return coversUniverse(s.typ, count)
+		}
+	}
+	// Keep mixed-representation dispatch and its factory/error behavior.
 	difference, err := s.Difference(other)
 	if err != nil {
 		return false, err
@@ -138,6 +159,23 @@ func (s *EquatableValueSet) IsDisjointFrom(other value_set.ValueSet) (bool, erro
 }
 
 func (s *EquatableValueSet) EqualsTo(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: difference", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		if s.isInclusion == right.isInclusion {
+			return len(s.elements.values) == len(right.elements.values) &&
+				s.elements.intersectionSize(right.elements) == len(s.elements.values), nil
+		}
+		// Opposite polarities are equal when their entries partition the universe.
+		if s.elements.intersectionSize(right.elements) != 0 {
+			return false, nil
+		}
+		return coversUniverse(s.typ, uint64(len(s.elements.values))+uint64(len(right.elements.values)))
+	}
+	// Keep both directed checks for mixed representations.
 	leftDifference, err := s.Difference(other)
 	if err != nil {
 		return false, err

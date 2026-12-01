@@ -54,14 +54,14 @@ func (r *ScalarReconstructor) Reconstruct(summary *facts.PredicateSummary) (foun
 	absent := foundation.Optional[expressions.Expression]{}
 	// Legacy reconstruction models only a True region and the result at NULL
 	// input. Prove that projection lossless before inspecting candidate forms.
-	nullFree, err := summary.NullInputs().NonNullValues().IsEmpty()
+	nullFree, err := summary.NullSet().NonNullValues().IsEmpty()
 	if err != nil {
 		return absent, err
 	}
 	if !nullFree {
 		return absent, nil
 	}
-	set := summary.TrueSet()
+	set := summary.TrueSet().NonNullValues()
 	switch set.(type) {
 	case *finite.EquatableValueSet, *sets.SortedRangeSet:
 	default:

@@ -44,7 +44,7 @@ func Example_customValueWorkflow() {
 	if !present {
 		panic("expected reconstruction")
 	}
-	fmt.Println("true set:", summary.TrueSet())
+	fmt.Println("true set:", summary.TrueSet().NonNullValues())
 	// Cleanup synthesizes a caller-owned Boolean, and retains the reconstructed call.
 	yes := fixtures.ScalarLiteral(fixtures.Must(factory.NewBool(fixtures.Must(types.NewBoolType(foundation.NonNull)), true)))
 	wrapped := fixtures.ScalarLogical(foundation.And, candidate, fixtures.ScalarLogical(foundation.Not, fixtures.ScalarLogical(foundation.Not, yes)))

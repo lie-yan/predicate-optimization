@@ -89,7 +89,7 @@ func TestLogicalExtractionMatchesInterpreter(t *testing.T) {
 						truth := foundation.False
 						if input.IsNull() {
 							truth, _ = summary.NullTruth().Get()
-						} else if must(summary.TrueSet().Contains(input)) {
+						} else if must(summary.TrueSet().NonNullValues().Contains(input)) {
 							truth = foundation.True
 						}
 						if expected.IsNull() {

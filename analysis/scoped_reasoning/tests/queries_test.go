@@ -7,6 +7,7 @@ import (
 
 	"github.com/lie-yan/predicate-optimization/analysis/fact_extraction"
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
@@ -77,7 +78,7 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 	}
 	proof, present := must(scoped_reasoning.ProveTruth(summary, input)).Get()
 	if present != (len(outcomes) <= 1) {
-		t.Fatalf("uniform proof presence mismatch for %s on %s + null=%t", summary.Source(), input.PossibleValues(), input.NullPossible())
+		t.Fatalf("uniform proof presence mismatch for %s on %s + null=%t", summary.Source(), input.InputSet().NonNullValues(), input.InputSet().IncludesNull())
 	}
 	if present {
 		if proof.Summary() != summary || proof.InputDomain() != input || proof.Scope() != input.Scope() {
@@ -126,22 +127,22 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 	if restricted.Operand() != input.Operand() || restricted.Scope() != input.Scope() || len(restricted.Premises()) != len(result.Premises()) {
 		t.Fatal("restriction changed operand or dependencies")
 	}
-	if !restricted.InputSet().Type().EqualsTo(input.Operand().Type()) || restricted.InputSet().NonNullValues() != restricted.PossibleValues() || restricted.InputSet().IncludesNull() != restricted.NullPossible() {
-		t.Fatal("restricted full input set disagrees with its legacy views")
+	if !restricted.InputSet().Type().EqualsTo(input.Operand().Type()) {
+		t.Fatal("restricted input set changed its full Type")
 	}
 	if !must(restricted.InputSet().IsSubsetOf(input.InputSet())) {
 		t.Fatal("full outcome restriction expanded input")
 	}
 	for i, value := range inputs {
-		contains := restricted.NullPossible()
+		contains := restricted.InputSet().IncludesNull()
 		if !value.IsNull() {
-			contains = must(restricted.PossibleValues().Contains(value))
+			contains = must(restricted.InputSet().NonNullValues().Contains(value))
 		}
 		if contains != expectedPassing[i] {
 			t.Fatalf("wrong restriction for %s at %s", summary.Source(), value)
 		}
 	}
-	if !must(restricted.PossibleValues().IsSubsetOf(input.PossibleValues())) || (restricted.NullPossible() && !input.NullPossible()) {
+	if !must(restricted.InputSet().NonNullValues().IsSubsetOf(input.InputSet().NonNullValues())) || (restricted.InputSet().IncludesNull() && !input.InputSet().IncludesNull()) {
 		t.Fatal("restriction expanded input")
 	}
 }
@@ -194,7 +195,7 @@ func TestQueriesMatchInterpreterOnFiniteDomains(t *testing.T) {
 								continue
 							}
 							// A separately allocated equivalent reference must be admitted.
-							input := must(scoped_reasoning.NewInputDomain(scope, reference(typ), possible, nullPossible, nil))
+							input := must(scoped_reasoning.NewInputDomain(scope, reference(typ), must(input_value_set.NewInputValueSet(reference(typ).Type(), possible, nullPossible)), nil))
 							var inputs []valueinterfaces.Value
 							for _, value := range selected {
 								inputs = append(inputs, must(value.WithNullability(n)))
@@ -223,7 +224,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 	scope := scoped_reasoning.NewScope()
 	guardPremise := must(scope.RegisterPremise(guard))
 	// The caller establishes the guard's true-input restriction while retaining it.
-	input := must(scoped_reasoning.NewInputDomain(scope, ref, guardSummary.TrueSet(), false, []*scoped_reasoning.Premise{guardPremise}))
+	input := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), guardSummary.TrueSet().NonNullValues(), false)), []*scoped_reasoning.Premise{guardPremise}))
 	var inputs []valueinterfaces.Value
 	for i := int64(-128); i < 10; i++ {
 		inputs = append(inputs, must(testbedvalues.NewInteger(typ, i)))
@@ -243,7 +244,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 		t.Fatal("retained guard lost or duplicated")
 	}
 	restricted, _ := result.RestrictedDomain().Get()
-	if !must(restricted.PossibleValues().EqualsTo(input.PossibleValues())) || ref.Type().Nullability() != foundation.MayNull {
+	if !must(restricted.InputSet().NonNullValues().EqualsTo(input.InputSet().NonNullValues())) || ref.Type().Nullability() != foundation.MayNull {
 		t.Fatal("guard changed domain or globally refined Type")
 	}
 	// The same expression registered again is a distinct dependency.
@@ -264,11 +265,11 @@ func TestQueriesRejectMismatchedEvidence(t *testing.T) {
 
 	scope := scoped_reasoning.NewScope()
 	premise := must(scope.RegisterPremise(predicate))
-	input := must(scoped_reasoning.NewInputDomain(scope, ref, summary.TrueSet(), false, nil))
+	input := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), summary.TrueSet().NonNullValues(), false)), nil))
 	otherColumn := must(expressions.NewReferenceExpression(must(testexpressions.NewColumnID("t", "y")), typ, "x"))
 	for _, operand := range []*expressions.ReferenceExpression{otherColumn, reference(must(typ.WithNullability(foundation.NonNull))), reference(must(types.NewIntType(types.Int32, foundation.MayNull)))} {
 		possible := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, operand.Type(), nil))
-		bad := must(scoped_reasoning.NewInputDomain(scope, operand, possible, false, nil))
+		bad := must(scoped_reasoning.NewInputDomain(scope, operand, must(input_value_set.NewInputValueSet(operand.Type(), possible, false)), nil))
 		expected := value_set.ErrIncompatibleTypes
 		if operand == otherColumn {
 			expected = value_set.ErrInvalidInput
@@ -362,11 +363,13 @@ func TestFalseInputsDerivationFailures(t *testing.T) {
 	values := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{must(testbedvalues.NewInteger(typ, 2))}))
 	for _, cause := range []error{value_set.ErrUnsupported, errors.New("outcome derivation failure")} {
 		for _, set := range []*derivationFailure{
-			{ValueSet: original.TrueSet(), unionError: cause},
-			{ValueSet: original.TrueSet(), complementError: cause},
+			{ValueSet: original.TrueSet().NonNullValues(), unionError: cause},
+			{ValueSet: original.TrueSet().NonNullValues(), complementError: cause},
 		} {
-			summary := must(facts.NewPredicateSummary(ref, set, original.NullTruth(), original.Source()))
-			input := must(scoped_reasoning.NewInputDomain(scoped_reasoning.NewScope(), ref, &failingSet{ValueSet: values}, false, nil))
+			trueInputs := must(input_value_set.NewInputValueSet(ref.Type(), set, original.TrueSet().IncludesNull()))
+			nullInputs := must(input_value_set.NewInputValueSet(ref.Type(), must(set.Difference(set)), original.NullSet().IncludesNull()))
+			summary := must(facts.NewPredicateSummary(ref, trueInputs, nullInputs, original.Source()))
+			input := must(scoped_reasoning.NewInputDomain(scoped_reasoning.NewScope(), ref, must(input_value_set.NewInputValueSet(ref.Type(), &failingSet{ValueSet: values}, false)), nil))
 			proof, err := scoped_reasoning.ProveTruth(summary, input)
 			if _, present := proof.Get(); present || !errors.Is(err, cause) {
 				t.Fatal("False-region derivation lost error or published proof", err)
@@ -394,7 +397,7 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 	scope := scoped_reasoning.NewScope()
 	premise := must(scope.RegisterPremise(summary.Source()))
 	possible := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{must(testbedvalues.NewInteger(typ, 1)), must(testbedvalues.NewInteger(typ, 2))}))
-	input := must(scoped_reasoning.NewInputDomain(scope, ref, possible, false, nil))
+	input := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), possible, false)), nil))
 	sentinel := errors.New("set failure")
 	for _, cause := range []error{value_set.ErrUnsupported, sentinel} {
 		// Mixed inputs reach each of the True, NULL and False subset checks.
@@ -404,14 +407,14 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 			{ValueSet: possible, subsetError: cause, subsetFailureAt: 2},
 			{ValueSet: possible, subsetError: cause, subsetFailureAt: 3},
 		} {
-			bad := must(scoped_reasoning.NewInputDomain(scope, ref, set, false, nil))
+			bad := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), set, false)), nil))
 			result, err := scoped_reasoning.ProveTruth(summary, bad)
 			if _, present := result.Get(); present || !errors.Is(err, cause) {
 				t.Fatalf("proof suppressed error: %v", err)
 			}
 		}
 		for _, set := range []*failingSet{{ValueSet: possible, intersectError: cause}, {ValueSet: possible, intersection: &failingSet{ValueSet: possible, emptyError: cause}}} {
-			bad := must(scoped_reasoning.NewInputDomain(scope, ref, set, false, nil))
+			bad := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), set, false)), nil))
 			_, err := scoped_reasoning.RestrictToTrue(summary, bad, premise)
 			if !errors.Is(err, cause) {
 				t.Fatalf("restriction suppressed error: %v", err)

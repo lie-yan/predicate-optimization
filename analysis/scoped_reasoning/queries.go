@@ -33,7 +33,7 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 	for _, outcome := range []struct {
 		set   *input_value_set.InputValueSet
 		truth foundation.TruthValue
-	}{{summary.TrueInputs(), foundation.True}, {summary.NullInputs(), foundation.Null}} {
+	}{{summary.TrueSet(), foundation.True}, {summary.NullSet(), foundation.Null}} {
 		subset, err := region.IsSubsetOf(outcome.set)
 		if err != nil {
 			return absent, err
@@ -45,7 +45,7 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 		}
 	}
 	// False is the complement of both True and NULL, not merely of True.
-	notFalse, err := summary.TrueInputs().Union(summary.NullInputs())
+	notFalse, err := summary.TrueSet().Union(summary.NullSet())
 	if err != nil {
 		return absent, err
 	}
@@ -84,12 +84,12 @@ func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, conditi
 	}
 
 	// Restriction keeps only true inputs; SQL false and null outcomes do not pass.
-	possible, err := input.InputSet().Intersect(summary.TrueInputs())
+	possible, err := input.InputSet().Intersect(summary.TrueSet())
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
 	premises := append(input.Premises(), condition)
-	restricted, err := newInputDomain(input.Scope(), input.Operand(), possible, premises)
+	restricted, err := NewInputDomain(input.Scope(), input.Operand(), possible, premises)
 	if err != nil {
 		return ScopedConclusion{}, err
 	}

@@ -129,14 +129,12 @@ For the guard `x IN [1, 2]` at `[0]`:
 ```text
 Initial InputDomain:
     Operand        = original reference x: Int64!
-    PossibleValues = all Int64 values
-    NullPossible   = false
+    InputSet       = all Int64 values, excluding NULL
     Premises       = []
 
 Restricted InputDomain:
     Operand        = the same reference x: Int64!
-    PossibleValues = {1, 2}
-    NullPossible   = false
+    InputSet       = {1, 2}, excluding NULL
     Premises       = [P: guard occurrence at [0] is true]
 ```
 

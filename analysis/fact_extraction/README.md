@@ -14,7 +14,7 @@ Atomic extraction constructs True and NULL outcome sets. Admitted atoms propagat
 
 False regions exclude both True and NULL. Non-null Boolean literals are lifted into the operand universe as True everywhere or False everywhere. N-ary groups fold in stored order; NULL outcomes are no longer composed through a separate null-input truth table.
 
-Private `predicateInputSets` helpers operate on exact disjoint regions. They support generalized NULL regions for algebra testing, but do not widen extraction admission. Atomic and logical producers call `NewPredicateSummaryFromInputSets` directly. Its checked construction validates full Types, disjointness and result nullability. The `legacySummary` bridge has been removed.
+Private `predicateInputSets` helpers operate on exact disjoint regions. They support generalized NULL regions for algebra testing, but do not widen extraction admission. Atomic and logical producers call `NewPredicateSummary` directly. Its checked construction validates full Types, disjointness and result nullability. The `legacySummary` bridge has been removed.
 
 ## Preserved boundaries
 

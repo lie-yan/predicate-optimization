@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/reconstruction"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
@@ -86,10 +87,10 @@ func TestDiscreteReconstructionMatchesInterpreter(t *testing.T) {
 						checkEquivalent(t, targetContext, source, candidate, inputs)
 						// Re-extraction verifies set/null meaning, independently of candidate syntax.
 						roundTrip := summaryOf(targetContext, candidate)
-						if !must(summary.TrueSet().EqualsTo(roundTrip.TrueSet())) || summary.NullTruth() != roundTrip.NullTruth() {
+						if !must(summary.TrueSet().EqualsTo(roundTrip.TrueSet())) || !must(summary.NullSet().EqualsTo(roundTrip.NullSet())) {
 							t.Fatal("round-trip summary changed")
 						}
-						entries := summary.TrueSet().(*finite.EquatableValueSet).Values()
+						entries := summary.TrueSet().NonNullValues().(*finite.EquatableValueSet).Values()
 						core := candidate
 						if negated, ok := core.(*expressions.LogicalExpression); ok {
 							if negated.Operator() != foundation.Not {
@@ -208,7 +209,9 @@ func TestReconstructionDeclinesUnrepresentableSummaries(t *testing.T) {
 			} else {
 				set = must(finite.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{nan}))
 			}
-			summary := must(facts.NewPredicateSummary(reference(typ), set, foundation.Some(foundation.Null), opaque))
+			trueInputs := must(input_value_set.NewInputValueSet(reference(typ).Type(), set, false))
+			nullInputs := must(input_value_set.NewInputValueSet(reference(typ).Type(), must(set.Difference(set)), true))
+			summary := must(facts.NewPredicateSummary(reference(typ), trueInputs, nullInputs, opaque))
 			if _, present := must(reconstructor.Reconstruct(summary)).Get(); present {
 				t.Fatal("NaN set identity became predicate equality")
 			}
@@ -217,7 +220,9 @@ func TestReconstructionDeclinesUnrepresentableSummaries(t *testing.T) {
 	typ := must(types.NewIntType(types.Int64, foundation.MayNull))
 	set := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{must(testbedvalues.NewInteger(typ, 3))}))
 	for _, nullTruth := range []foundation.TruthValue{foundation.False, foundation.True} {
-		summary := must(facts.NewPredicateSummary(reference(typ), set, foundation.Some(nullTruth), opaque))
+		trueInputs := must(input_value_set.NewInputValueSet(reference(typ).Type(), set, nullTruth == foundation.True))
+		nullInputs := must(input_value_set.NewInputValueSet(reference(typ).Type(), must(set.Difference(set)), nullTruth == foundation.Null))
+		summary := must(facts.NewPredicateSummary(reference(typ), trueInputs, nullInputs, opaque))
 		if _, present := must(reconstructor.Reconstruct(summary)).Get(); present {
 			t.Fatal("non-propagating null outcome lost")
 		}

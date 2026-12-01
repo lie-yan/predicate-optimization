@@ -50,7 +50,7 @@ func TestGeneralizedInputSetsAcrossQueriesAndReconstruction(t *testing.T) {
 					tr = must(must(tr.Union(tc.nr)).Complement())
 				}
 				before := expressions.PrettyPrint(source)
-				summary := must(facts.NewPredicateSummaryFromInputSets(ref, tr, tc.nr, source))
+				summary := must(facts.NewPredicateSummary(ref, tr, tc.nr, source))
 				if must(extractor.Extract(source)).Status() != fact_extraction.Unsupported {
 					t.Fatal("generalized storage widened extraction admission")
 				}
@@ -75,7 +75,7 @@ func TestGeneralizedInputSetsAcrossQueriesAndReconstruction(t *testing.T) {
 					if mask&4 != 0 {
 						inputs = append(inputs, must(testbedvalues.NewNull(typ)))
 					}
-					domain := must(scoped_reasoning.NewInputDomain(scope, ref, values, mask&4 != 0, nil))
+					domain := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), values, mask&4 != 0)), nil))
 					checkQueries(t, context, summary, domain, premise, inputs)
 				}
 				if expressions.PrettyPrint(source) != before {

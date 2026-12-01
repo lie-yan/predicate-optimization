@@ -53,7 +53,7 @@ func TestOrderedExtractionDiscreteDomains(t *testing.T) {
 					if !present {
 						t.Fatal("ordered overload unsupported")
 					}
-					if _, ok := summary.TrueSet().(*sets.SortedRangeSet); !ok {
+					if _, ok := summary.TrueSet().NonNullValues().(*sets.SortedRangeSet); !ok {
 						t.Fatal("expected range representation")
 					}
 					if truth, present := summary.NullTruth().Get(); !present || truth != foundation.Null {
@@ -75,7 +75,7 @@ func TestOrderedExtractionDiscreteDomains(t *testing.T) {
 						case foundation.GreaterThanOrEqual:
 							expected = a >= b
 						}
-						if got := must(summary.TrueSet().Contains(input)); got != expected {
+						if got := must(summary.TrueSet().NonNullValues().Contains(input)); got != expected {
 							t.Fatalf("type %s op %v boundary %d rank %d literalLeft %v", typ, op, boundary, rank, literalLeft)
 						}
 					}

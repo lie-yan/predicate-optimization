@@ -33,7 +33,7 @@ func TestReconstructionPropagatesNullRegionQueryFailure(t *testing.T) {
 	for _, cause := range []error{value_set.ErrUnsupported, errors.New("NULL-region query failed")} {
 		region := must(input_value_set.NewInputValueSet(typ, emptyRegionFault{empty, cause}, false))
 		// Bool? avoids a constructor emptiness check; disjointness of empty sets is known.
-		summary := must(facts.NewPredicateSummaryFromInputSets(reference(typ), region, region, source))
+		summary := must(facts.NewPredicateSummary(reference(typ), region, region, source))
 		result, err := reconstructor.Reconstruct(summary)
 		if _, present := result.Get(); present || !errors.Is(err, cause) {
 			t.Fatal("reconstruction hid NULL-region failure or returned a candidate", err)

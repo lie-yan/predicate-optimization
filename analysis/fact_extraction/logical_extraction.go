@@ -63,7 +63,7 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 		var child predicateInputSets
 		var err error
 		if summary != nil {
-			child = predicateInputSets{summary.TrueInputs(), summary.NullInputs()}
+			child = predicateInputSets{summary.TrueSet(), summary.NullSet()}
 		} else {
 			empty, createErr := finite.NewEquatableValueSet(e.factory, operand.Type(), nil)
 			if createErr != nil {
@@ -97,5 +97,5 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 			return nil, err
 		}
 	}
-	return facts.NewPredicateSummaryFromInputSets(operand, combined.trueSet, combined.nullSet, node)
+	return facts.NewPredicateSummary(operand, combined.trueSet, combined.nullSet, node)
 }

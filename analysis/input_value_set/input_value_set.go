@@ -127,7 +127,7 @@ func (s *InputValueSet) IsDisjointFrom(other *InputValueSet) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return disjoint && !(s.includesNull && other.includesNull), nil
+	return disjoint && (!s.includesNull || !other.includesNull), nil
 }
 
 // EqualsTo compares mathematical regions, independently of representation.

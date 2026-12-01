@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	testbedvalues "github.com/lie-yan/predicate-optimization/testbed/values"
 
 	"github.com/lie-yan/predicate-optimization/concrete_rewriters/internal/boolean_cleanup"
@@ -133,7 +134,7 @@ func TestRewriteStepRejectsForeignPremise(t *testing.T) {
 	a, target, proof := stepFixture(t)
 	// Same scope and values, but a different retained occurrence cannot justify this attempt.
 	premise := must(a.Scope().RegisterPremise(a.Guard().Expression))
-	input := must(scoped_reasoning.NewInputDomain(a.Scope(), a.Input().Operand(), a.Input().PossibleValues(), a.Input().NullPossible(), []*scoped_reasoning.Premise{premise}))
+	input := must(scoped_reasoning.NewInputDomain(a.Scope(), a.Input().Operand(), must(input_value_set.NewInputValueSet(a.Input().Operand().Type(), a.Input().InputSet().NonNullValues(), a.Input().InputSet().IncludesNull())), []*scoped_reasoning.Premise{premise}))
 	conclusion, _ := must(scoped_reasoning.ProveTruth(proof.Summary(), input)).Get()
 	replacement := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), foundation.False))
 	context := engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}

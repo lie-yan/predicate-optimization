@@ -6,7 +6,6 @@ import (
 	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
-	"github.com/lie-yan/predicate-optimization/foundation"
 	"github.com/lie-yan/predicate-optimization/internal/assertions"
 )
 
@@ -24,31 +23,11 @@ type InputDomain struct {
 	premises []*Premise
 }
 
-// NewInputDomain converts legacy value/null inputs to a full InputValueSet.
-// Values must match the operand's non-null Type; NULL requires a nullable operand.
-// Empty and null-only regions are valid. Premises must share scope and are copied
-// and deduplicated by identity. The caller supplies sound inputs and all dependencies.
-// Nil/unconstructed inputs violate preconditions; inconsistent inputs return errors.
-func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, possibleValues value_set.ValueSet, nullPossible bool, premises []*Premise) (*InputDomain, error) {
-	scope.assertConstructed()
-	assertions.NotNilPointer(operand)
-	assertions.NotNil(possibleValues)
-	if possibleValues.Type().Nullability() != foundation.NonNull || !operand.Type().EqualsToIgnoringNullability(possibleValues.Type()) {
-		return nil, fmt.Errorf("%w: input values must match the non-null operand domain", value_set.ErrIncompatibleTypes)
-	}
-	if nullPossible && operand.Type().Nullability() != foundation.MayNull {
-		return nil, fmt.Errorf("scoped_reasoning: non-nullable operand cannot admit null input")
-	}
-	region, err := input_value_set.NewInputValueSet(operand.Type(), possibleValues, nullPossible)
-	if err != nil {
-		return nil, err
-	}
-	return newInputDomain(scope, operand, region, premises)
-}
-
-// newInputDomain shares region after checking its full Type against operand.
-// It owns the premise slice and rejects foreign scopes without inferring facts.
-func newInputDomain(scope *Scope, operand *expressions.ReferenceExpression, region *input_value_set.InputValueSet, premises []*Premise) (*InputDomain, error) {
+// NewInputDomain shares a full input region and copies same-scope dependencies.
+// The region must match the operand's full Type; empty and null-only regions are valid.
+// Premises are deduplicated by identity. The caller supplies sound inputs and all
+// dependencies; construction checks representation without inferring facts.
+func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, region *input_value_set.InputValueSet, premises []*Premise) (*InputDomain, error) {
 	scope.assertConstructed()
 	assertions.NotNilPointer(operand)
 	if !operand.Type().EqualsTo(region.Type()) {
@@ -83,15 +62,6 @@ func (d *InputDomain) InputSet() *input_value_set.InputValueSet {
 	d.assertConstructed()
 	return d.inputSet
 }
-
-// PossibleValues returns InputSet().NonNullValues() as a shared legacy view.
-func (d *InputDomain) PossibleValues() value_set.ValueSet {
-	d.assertConstructed()
-	return d.inputSet.NonNullValues()
-}
-
-// NullPossible returns InputSet().IncludesNull() as a legacy view.
-func (d *InputDomain) NullPossible() bool { d.assertConstructed(); return d.inputSet.IncludesNull() }
 
 // Premises returns an owned slice sharing immutable occurrence tokens.
 func (d *InputDomain) Premises() []*Premise {

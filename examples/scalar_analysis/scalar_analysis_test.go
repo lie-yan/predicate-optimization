@@ -3,6 +3,7 @@ package scalar_analysis_test
 import (
 	"fmt"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/examples/internal/fixtures"
 
 	"github.com/lie-yan/predicate-optimization/analysis/fact_extraction"
@@ -31,7 +32,7 @@ func Example_scalarStatusIntersection() {
 		panic(err)
 	}
 	summary := fixtures.ScalarSummary(context, source)
-	fmt.Println("exact true set:", summary.TrueSet())
+	fmt.Println("exact true set:", summary.TrueSet().NonNullValues())
 	candidate, present := fixtures.Must(reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context).Reconstruct(summary)).Get()
 	if !present {
 		panic("expected equality candidate")
@@ -66,7 +67,7 @@ func Example_scalarNullableContradiction() {
 	source := fixtures.ScalarLogical(foundation.And, atom, fixtures.ScalarLogical(foundation.Not, atom))
 	summary := fixtures.ScalarSummary(context, source)
 	nullTruth, present := summary.NullTruth().Get()
-	fmt.Println("exact true set:", summary.TrueSet())
+	fmt.Println("exact true set:", summary.TrueSet().NonNullValues())
 	fmt.Println("known NULL at null input:", present && nullTruth == foundation.Null)
 	_, candidatePresent := fixtures.Must(reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context).Reconstruct(summary)).Get()
 	fmt.Println("constant replacement available:", candidatePresent)
@@ -77,7 +78,7 @@ func Example_scalarNullableContradiction() {
 	result := fixtures.Must(evaluator.Evaluate(source, fixtures.Environment{{ID: x.ID(), Value: fixtures.Must(testbedvalues.NewNull(integer))}}))
 	fmt.Println("evaluation at NULL is NULL:", result.IsNull())
 	scope := scoped_reasoning.NewScope()
-	nullOnly := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, summary.TrueSet(), true, nil))
+	nullOnly := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, fixtures.Must(input_value_set.NewInputValueSet(x.Type(), summary.TrueSet().NonNullValues(), true)), nil))
 	proof, hasProof := fixtures.Must(scoped_reasoning.ProveTruth(summary, nullOnly)).Get()
 	truth, hasTruth := proof.Truth().Get()
 	fmt.Println("null-only proof is known NULL:", hasProof && proof.Kind() == scoped_reasoning.KnownTruth && hasTruth && truth == foundation.Null)
@@ -99,7 +100,7 @@ func Example_scalarGlobalRange() {
 	}
 	source := fixtures.ScalarLogical(foundation.And, fixtures.ScalarComparison(context, foundation.LessThan, x, number(10)), fixtures.ScalarComparison(context, foundation.NotEqual, x, number(3)))
 	summary := fixtures.ScalarSummary(context, source)
-	fmt.Println("exact true set:", summary.TrueSet())
+	fmt.Println("exact true set:", summary.TrueSet().NonNullValues())
 	candidate, present := fixtures.Must(reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context).Reconstruct(summary)).Get()
 	if !present {
 		panic("expected range candidate")
@@ -140,7 +141,7 @@ func Example_scalarRangeGuard() {
 
 	scope := scoped_reasoning.NewScope()
 	universe := fixtures.Must(finite.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, integer, nil))
-	input := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, universe, true, nil))
+	input := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, fixtures.Must(input_value_set.NewInputValueSet(x.Type(), universe, true)), nil))
 	_, globallyKnown := fixtures.Must(scoped_reasoning.ProveTruth(targetSummary, input)).Get()
 	fmt.Println("uniform before guard:", globallyKnown)
 
@@ -152,8 +153,8 @@ func Example_scalarRangeGuard() {
 	if !hasDomain {
 		panic("expected reachable restricted domain")
 	}
-	fmt.Println("guarded inputs:", restricted.PossibleValues())
-	fmt.Println("NULL still possible:", restricted.NullPossible())
+	fmt.Println("guarded inputs:", restricted.InputSet().NonNullValues())
+	fmt.Println("NULL still possible:", restricted.InputSet().IncludesNull())
 	proof, hasProof := fixtures.Must(scoped_reasoning.ProveTruth(targetSummary, restricted)).Get()
 	if !hasProof {
 		panic("expected conditional proof")

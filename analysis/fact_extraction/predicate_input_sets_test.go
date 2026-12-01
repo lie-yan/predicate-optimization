@@ -139,12 +139,12 @@ func TestInputSetSummaryConstruction(t *testing.T) {
 	requireInputSetResult(t, ref, err)
 	// Code 2 assigns NULL to non-null false input; direct construction preserves it.
 	p, _ := inputRegionsFixture(t, typ, 2)
-	if summary, err := facts.NewPredicateSummaryFromInputSets(ref, p.trueSet, p.nullSet, ref); err != nil || summary.NullInputs() != p.nullSet {
+	if summary, err := facts.NewPredicateSummary(ref, p.trueSet, p.nullSet, ref); err != nil || summary.NullSet() != p.nullSet {
 		t.Fatal("generalized summary lost NULL outcomes", err)
 	}
 	// Code 13 assigns True to every input; using it for both regions overlaps.
 	p, _ = inputRegionsFixture(t, typ, 13)
-	if summary, err := facts.NewPredicateSummaryFromInputSets(ref, p.trueSet, p.trueSet, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
+	if summary, err := facts.NewPredicateSummary(ref, p.trueSet, p.trueSet, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
 		t.Fatal("constructor admitted overlapping regions", err)
 	}
 	if _, err := p.combine(foundation.Not, p); !errors.Is(err, value_set.ErrInvalidInput) {

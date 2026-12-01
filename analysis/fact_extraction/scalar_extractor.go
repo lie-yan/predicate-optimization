@@ -214,5 +214,5 @@ func comparisonSummary(operand *expressions.ReferenceExpression, set value_set.V
 	if err != nil {
 		return nil, err
 	}
-	return facts.NewPredicateSummaryFromInputSets(operand, trueSet, nullSet, source)
+	return facts.NewPredicateSummary(operand, trueSet, nullSet, source)
 }

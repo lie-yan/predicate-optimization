@@ -5,6 +5,7 @@ import (
 
 	"github.com/lie-yan/predicate-optimization/analysis/fact_extraction"
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
@@ -75,21 +76,21 @@ func touchstoneGuardDomain(t *testing.T, f *fixture.Touchstone, guard expression
 	scope := scoped_reasoning.NewScope()
 	article := f.Columns.ArticleType
 	all := touchstoneMust(finite.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, article.Type(), nil))
-	base := touchstoneMust(scoped_reasoning.NewInputDomain(scope, article, all, article.Type().Nullability() == foundation.MayNull, nil))
+	base := touchstoneMust(scoped_reasoning.NewInputDomain(scope, article, touchstoneMust(input_value_set.NewInputValueSet(article.Type(), all, article.Type().Nullability() == foundation.MayNull)), nil))
 	premise := touchstoneMust(scope.RegisterPremise(guard))
 	conclusion := touchstoneMust(scoped_reasoning.RestrictToTrue(touchstoneSummary(t, f, guard), base, premise))
 	if conclusion.Kind() != scoped_reasoning.RestrictedDomain {
 		t.Fatal("guard restriction missing")
 	}
 	domain, present := conclusion.RestrictedDomain().Get()
-	if !present || domain.NullPossible() || domain.Operand() != article || domain.Scope() != scope {
+	if !present || domain.InputSet().IncludesNull() || domain.Operand() != article || domain.Scope() != scope {
 		t.Fatal("guard domain changed identity or admitted NULL")
 	}
 	var expected []valueinterfaces.Value
 	for _, articleValue := range []string{"tsa_01", "tsa_02", "tsa_03"} {
 		expected = append(expected, touchstoneMust(testbedvalues.NewVarChar(article.Type().(*types.VarCharType), articleValue)))
 	}
-	if !touchstoneMust(domain.PossibleValues().EqualsTo(touchstoneMust(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, article.Type(), expected)))) {
+	if !touchstoneMust(domain.InputSet().NonNullValues().EqualsTo(touchstoneMust(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, article.Type(), expected)))) {
 		t.Fatal("incorrect outer article restriction")
 	}
 	if dependencies := domain.Premises(); len(dependencies) != 1 || dependencies[0] != premise || premise.Expression() != guard {
@@ -139,10 +140,10 @@ func TestTouchstoneScalarProofs(t *testing.T) {
 			}
 			// Check the concrete set relation as well as the public scoped query.
 			if target.want == foundation.False {
-				if !touchstoneMust(domain.PossibleValues().IsDisjointFrom(summary.TrueSet())) {
+				if !touchstoneMust(domain.InputSet().NonNullValues().IsDisjointFrom(summary.TrueSet().NonNullValues())) {
 					t.Fatal("tsa_04 was not disjoint")
 				}
-			} else if !touchstoneMust(domain.PossibleValues().IsSubsetOf(summary.TrueSet())) {
+			} else if !touchstoneMust(domain.InputSet().NonNullValues().IsSubsetOf(summary.TrueSet().NonNullValues())) {
 				t.Fatal("outer article set was not contained")
 			}
 			checkTouchstoneScalarProof(t, summary, domain, premise, target.want)
@@ -173,9 +174,9 @@ func TestTouchstoneNullableScalarProofsDoNotAuthorizeReplacement(t *testing.T) {
 	_, domain, premise := touchstoneGuardDomain(t, f, guard)
 	// These are independently specified diagnostic input domains, not restrictions
 	// inferred from a true guard. They deliberately admit NULL article testbedvalues.
-	withNull := touchstoneMust(scoped_reasoning.NewInputDomain(domain.Scope(), f.Columns.ArticleType, domain.PossibleValues(), true, nil))
+	withNull := touchstoneMust(scoped_reasoning.NewInputDomain(domain.Scope(), f.Columns.ArticleType, touchstoneMust(input_value_set.NewInputValueSet(f.Columns.ArticleType.Type(), domain.InputSet().NonNullValues(), true)), nil))
 	empty := touchstoneMust(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, f.Columns.ArticleType.Type(), nil))
-	nullOnly := touchstoneMust(scoped_reasoning.NewInputDomain(domain.Scope(), f.Columns.ArticleType, empty, true, nil))
+	nullOnly := touchstoneMust(scoped_reasoning.NewInputDomain(domain.Scope(), f.Columns.ArticleType, touchstoneMust(input_value_set.NewInputValueSet(f.Columns.ArticleType.Type(), empty, true)), nil))
 	evaluator := interpreter.NewExpressionInterpreterWithFunctionContext(testbedvalues.ValueFactory{}, f.Context)
 	nullRow := inputRow{review: 8795001, tags: []int64{8791004}, nullColumns: map[string]bool{"article": true}}
 	for _, target := range targets {

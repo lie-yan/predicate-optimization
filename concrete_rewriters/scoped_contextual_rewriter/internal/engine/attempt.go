@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
@@ -103,7 +104,11 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 	}
 
 	scope := scoped_reasoning.NewScope()
-	input, err := scoped_reasoning.NewInputDomain(scope, operand, universe, operand.Type().Nullability() == foundation.MayNull, nil)
+	region, err := input_value_set.NewInputValueSet(operand.Type(), universe, operand.Type().Nullability() == foundation.MayNull)
+	if err != nil {
+		return absent, err
+	}
+	input, err := scoped_reasoning.NewInputDomain(scope, operand, region, nil)
 	if err != nil {
 		return absent, err
 	}
@@ -129,11 +134,11 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 
 	// A tautology supplies no narrower inputs. Compare both non-null values and
 	// null possibility: removing NULL alone is a proper restriction as well.
-	sameValues, err := restricted.PossibleValues().EqualsTo(input.PossibleValues())
+	sameValues, err := restricted.InputSet().EqualsTo(input.InputSet())
 	if err != nil {
 		return absent, err
 	}
-	if sameValues && restricted.NullPossible() == input.NullPossible() {
+	if sameValues {
 		return absent, nil
 	}
 

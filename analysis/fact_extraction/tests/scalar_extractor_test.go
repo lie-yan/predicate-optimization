@@ -111,7 +111,7 @@ func TestExtractMatchesInterpreter(t *testing.T) {
 							}
 						} else {
 							truth = foundation.False
-							if must(summary.TrueSet().Contains(input)) {
+							if must(summary.TrueSet().NonNullValues().Contains(input)) {
 								truth = foundation.True
 							}
 						}
@@ -262,7 +262,7 @@ func TestExtractDomainCompatibility(t *testing.T) {
 		}
 		if tc.exact {
 			summary, _ := result.Summary().Get()
-			if !must(summary.TrueSet().Contains(tc.right)) {
+			if !must(summary.TrueSet().NonNullValues().Contains(tc.right)) {
 				t.Fatal("supported overload lost its equality region")
 			}
 			// No evaluator is installed: equality resolution and metadata suffice.
@@ -291,7 +291,7 @@ func TestMembershipNaNCompactionPreservesSourceAndAdmission(t *testing.T) {
 		for range 2 {
 			result := must(extractor.Extract(source))
 			summary, present := result.Summary().Get()
-			if !present || result.Source() != source || !must(summary.TrueSet().Contains(one.Value())) || !must(summary.TrueSet().Contains(value(0).Value())) || must(summary.TrueSet().Contains(nan.Value())) || must(summary.TrueSet().Contains(value(2).Value())) {
+			if !present || result.Source() != source || !must(summary.TrueSet().NonNullValues().Contains(one.Value())) || !must(summary.TrueSet().NonNullValues().Contains(value(0).Value())) || must(summary.TrueSet().NonNullValues().Contains(nan.Value())) || must(summary.TrueSet().NonNullValues().Contains(value(2).Value())) {
 				t.Fatal("compaction changed membership")
 			}
 			for i, child := range children {
@@ -305,7 +305,7 @@ func TestMembershipNaNCompactionPreservesSourceAndAdmission(t *testing.T) {
 		}
 		allNaN := membership(ref, nan, nan)
 		summary, present := must(extractor.Extract(allNaN)).Summary().Get()
-		if !present || !must(summary.TrueSet().IsEmpty()) {
+		if !present || !must(summary.TrueSet().NonNullValues().IsEmpty()) {
 			t.Fatal("all-NaN list must produce an empty true set")
 		}
 		failure := errors.New("equality lookup failed")

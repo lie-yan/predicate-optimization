@@ -1,10 +1,10 @@
 package facts_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -13,7 +13,7 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-func TestLegacySummaryInputSetStorage(t *testing.T) {
+func TestSummaryInputSetStorage(t *testing.T) {
 	for _, nullability := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
 		typ := must(types.NewIntType(types.Int64, nullability))
 		operand := reference(typ, "t", "x")
@@ -29,10 +29,12 @@ func TestLegacySummaryInputSetStorage(t *testing.T) {
 				}
 				// Preserve conservative Bool? even when the NULL outcome set is empty.
 				source := boolLiteral(foundation.MayNull, true)
-				summary := must(facts.NewPredicateSummary(operand, set, nullTruth, source))
-				tr, nr := summary.TrueInputs(), summary.NullInputs()
-				if tr != summary.TrueInputs() || nr != summary.NullInputs() || tr.NonNullValues() != set || summary.TrueSet() != set {
-					t.Fatal("outcome storage or legacy view lost immutable sharing")
+				trueInputs := must(input_value_set.NewInputValueSet(operand.Type(), set, nullTruth == foundation.Some(foundation.True)))
+				nullInputs := must(input_value_set.NewInputValueSet(operand.Type(), must(set.Difference(set)), nullTruth == foundation.Some(foundation.Null)))
+				summary := must(facts.NewPredicateSummary(operand, trueInputs, nullInputs, source))
+				tr, nr := summary.TrueSet(), summary.NullSet()
+				if tr != summary.TrueSet() || nr != summary.NullSet() || tr.NonNullValues() != set {
+					t.Fatal("input region lost immutable sharing")
 				}
 				if tr.Type() != typ || nr.Type() != typ || summary.Operand() != operand || summary.Source() != source || summary.Type() != source.Type() {
 					t.Fatal("operand universe or source/result Type association changed")
@@ -53,26 +55,6 @@ func TestLegacySummaryInputSetStorage(t *testing.T) {
 					}
 				}
 			}
-		}
-	}
-}
-
-type differenceFailure struct {
-	value_set.ValueSet
-	cause error
-}
-
-func (s differenceFailure) Difference(value_set.ValueSet) (value_set.ValueSet, error) {
-	return nil, s.cause
-}
-
-func TestLegacySummaryPropagatesInputSetConstructionFailure(t *testing.T) {
-	typ := must(types.NewIntType(types.Int64, foundation.NonNull))
-	empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
-	for _, cause := range []error{value_set.ErrUnsupported, errors.New("empty-set construction failed")} {
-		summary, err := facts.NewPredicateSummary(reference(typ, "t", "x"), differenceFailure{empty, cause}, foundation.Optional[foundation.TruthValue]{}, boolLiteral(foundation.NonNull, false))
-		if summary != nil || !errors.Is(err, cause) {
-			t.Fatal("constructor returned partial summary or suppressed set failure", err)
 		}
 	}
 }

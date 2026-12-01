@@ -4,7 +4,7 @@ Package `scoped_reasoning` records **where an assumption applies** and **which r
 
 The package comment and exported declarations provide Go API documentation. This README explains their relationships and intended use.
 
-`InputDomain.InputSet()` exposes the shared full input region. `PossibleValues()` and `NullPossible()` remain derived compatibility views; their state is not stored separately. `NewInputDomain` keeps its legacy signature during migration and converts its value/null inputs to an InputValueSet. Restriction queries retain their computed InputValueSet directly through private construction. Neither the representation nor its constructor establishes the soundness of contextual assumptions.
+`NewInputDomain(scope, operand, region, premises)` shares an `InputValueSet` matching the operand's full declared Type and copies its premise dependencies. `InputSet()` exposes this complete contextual region; its `NonNullValues()` and `IncludesNull()` describe membership. Restriction queries retain the computed region directly. Neither representation nor construction establishes the soundness of contextual assumptions.
 
 ## Concepts and relationships
 
@@ -43,8 +43,7 @@ A caller can create scope `S`, register the first conjunct as premise `P`, estab
 ```text
 Scope          = S
 Operand        = x
-PossibleValues = integers below 10
-NullPossible   = false
+InputSet       = integers below 10, excluding NULL
 Premises       = [P]
 ```
 
@@ -126,7 +125,7 @@ The package functions in [queries.go](queries.go) consume an exact `facts.Predic
 
 ### ProveTruth: test whether every possible input agrees
 
-Let `D = input.InputSet()`, `T = summary.TrueInputs()` and `N = summary.NullInputs()`. These regions include NULL-input membership. False inputs are `F = U − (T ∪ N)` in the operand's declared universe.
+Let `D = input.InputSet()`, `T = summary.TrueSet()` and `N = summary.NullSet()`. These regions include NULL-input membership. False inputs are `F = U − (T ∪ N)` in the operand's declared universe.
 
 After checking operand identity and full Type, the query follows this order:
 
@@ -168,9 +167,9 @@ flowchart TB
     EMPTY -->|No| RESULT
 ```
 
-As with ProveTruth, errors propagate rather than becoming a successful conclusion. For `x < 20`, starting with `{1, 30}` plus NULL produces `{1}` with `NullPossible = false`: false and NULL predicate results do not pass. The reference still has its original nullable Type; the restriction is local to the domain.
+As with ProveTruth, errors propagate rather than becoming a successful conclusion. For `x < 20`, starting with `{1, 30}` plus NULL produces `{1}` with NULL excluded: false and NULL predicate results do not pass. The reference still has its original nullable Type; the restriction is local to the domain.
 
-NULL is not always removed. For `(x < 20) OR true`, the null-input result is True, so a previously possible NULL remains possible. For `(x < 20) AND false`, no input passes. These outcomes come from intersection with `summary.TrueInputs()`, without evaluating expressions in the query.
+NULL is not always removed. For `(x < 20) OR true`, the null-input result is True, so a previously possible NULL remains possible. For `(x < 20) AND false`, no input passes. These outcomes come from intersection with `summary.TrueSet()`, without evaluating expressions in the query.
 
 The condition dependency remains even if the value set is unchanged or empty. In particular, Unreachable from a restriction does not mean the predicate was uniformly false: a null-only domain restricted by `x < 20` is also unreachable, although the predicate's result there is Null.
 

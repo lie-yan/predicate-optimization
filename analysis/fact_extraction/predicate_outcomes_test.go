@@ -1,0 +1,152 @@
+package fact_extraction
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/value_set"
+	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
+	"github.com/lie-yan/predicate-optimization/expressions"
+	"github.com/lie-yan/predicate-optimization/foundation"
+	ids "github.com/lie-yan/predicate-optimization/testbed/expressions"
+	testbedvalues "github.com/lie-yan/predicate-optimization/testbed/values"
+	"github.com/lie-yan/predicate-optimization/types"
+	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
+)
+
+func requireOutcome[T any](t *testing.T, value T, err error) T {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+// outcomeFixture independently assigns False/True/Null to false, true and NULL inputs.
+func outcomeFixture(t *testing.T, typ *types.BoolType, code int) (predicateOutcomes, []foundation.TruthValue) {
+	t.Helper()
+	count := 2
+	if typ.Nullability() == foundation.MayNull {
+		count = 3
+	}
+	truths := make([]foundation.TruthValue, count)
+	for i := range truths {
+		truths[i] = []foundation.TruthValue{foundation.False, foundation.True, foundation.Null}[code%3]
+		code /= 3
+	}
+	makeSet := func(want foundation.TruthValue) *outcome_set.OutcomeSet {
+		var values []valueinterfaces.Value
+		for i := 0; i < 2; i++ {
+			if truths[i] == want {
+				v, err := testbedvalues.NewBool(typ, i == 1)
+				values = append(values, requireOutcome(t, v, err))
+			}
+		}
+		finiteSet, err := finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, values)
+		set := requireOutcome(t, finiteSet, err)
+		result, err := outcome_set.NewOutcomeSet(typ, set, count == 3 && truths[2] == want)
+		return requireOutcome(t, result, err)
+	}
+	return predicateOutcomes{makeSet(foundation.True), makeSet(foundation.Null)}, truths
+}
+
+func assertOutcomeTruths(t *testing.T, p predicateOutcomes, typ *types.BoolType, want []foundation.TruthValue) {
+	t.Helper()
+	disjoint, err := p.trueSet.IsDisjointFrom(p.nullSet)
+	if !requireOutcome(t, disjoint, err) {
+		t.Fatal("composed outcomes overlap")
+	}
+	for i, truth := range want {
+		for _, item := range []struct {
+			set   *outcome_set.OutcomeSet
+			truth foundation.TruthValue
+		}{{p.trueSet, foundation.True}, {p.nullSet, foundation.Null}} {
+			contains := item.set.IncludesNull()
+			if i < 2 {
+				v, err := testbedvalues.NewBool(typ, i == 1)
+				value := requireOutcome(t, v, err)
+				member, err := item.set.NonNullValues().Contains(value)
+				contains = requireOutcome(t, member, err)
+			}
+			if !item.set.Type().EqualsTo(typ) || contains != (truth == item.truth) {
+				t.Fatalf("input %d: wrong region for truth %v", i, truth)
+			}
+		}
+	}
+}
+
+func TestOutcomeAlgebraExhaustiveTruthAssignments(t *testing.T) {
+	for _, n := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
+		typ, err := types.NewBoolType(n)
+		requireOutcome(t, typ, err)
+		count := 9
+		if n == foundation.MayNull {
+			count = 27
+		}
+		for a := 0; a < count; a++ {
+			p, pt := outcomeFixture(t, typ, a)
+			negated, err := p.negate()
+			negated = requireOutcome(t, negated, err)
+			want := append([]foundation.TruthValue(nil), pt...)
+			for i, truth := range want {
+				switch truth {
+				case foundation.True:
+					want[i] = foundation.False
+				case foundation.False:
+					want[i] = foundation.True
+				}
+			}
+			assertOutcomeTruths(t, negated, typ, want)
+			for b := 0; b < count; b++ {
+				q, qt := outcomeFixture(t, typ, b)
+				for _, op := range []foundation.LogicalOperator{foundation.And, foundation.Or} {
+					for i, left := range pt {
+						right := qt[i]
+						if op == foundation.And {
+							want[i] = foundation.True
+							if left == foundation.False || right == foundation.False {
+								want[i] = foundation.False
+							} else if left == foundation.Null || right == foundation.Null {
+								want[i] = foundation.Null
+							}
+						} else {
+							want[i] = foundation.False
+							if left == foundation.True || right == foundation.True {
+								want[i] = foundation.True
+							} else if left == foundation.Null || right == foundation.Null {
+								want[i] = foundation.Null
+							}
+						}
+					}
+					result, err := p.combine(op, q)
+					assertOutcomeTruths(t, requireOutcome(t, result, err), typ, want)
+					assertOutcomeTruths(t, p, typ, pt)
+					assertOutcomeTruths(t, q, typ, qt)
+				}
+			}
+		}
+	}
+}
+
+func TestOutcomeLegacyBridgeRejectsGeneralizedAndInvalidRegions(t *testing.T) {
+	typ, err := types.NewBoolType(foundation.MayNull)
+	requireOutcome(t, typ, err)
+	id, err := ids.NewColumnID("outcome", "x")
+	column := requireOutcome(t, id, err)
+	ref, err := expressions.NewReferenceExpression(column, typ, "x")
+	requireOutcome(t, ref, err)
+	// Code 2 assigns NULL to non-null false input; it cannot fit the legacy summary.
+	p, _ := outcomeFixture(t, typ, 2)
+	if summary, err := p.legacySummary(ref, ref); summary != nil || !errors.Is(err, value_set.ErrUnsupported) {
+		t.Fatal("bridge silently discarded non-null NULL outcomes", err)
+	}
+	// Code 13 assigns True to every input; using it for both regions overlaps.
+	p, _ = outcomeFixture(t, typ, 13)
+	if summary, err := (predicateOutcomes{p.trueSet, p.trueSet}).legacySummary(ref, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
+		t.Fatal("bridge admitted overlapping regions", err)
+	}
+	if _, err := p.combine(foundation.Not, p); !errors.Is(err, value_set.ErrInvalidInput) {
+		t.Fatal("binary helper admitted NOT", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
 	"github.com/lie-yan/predicate-optimization/analysis/internal/function_admission"
+	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/internal/assertions"
 
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
@@ -198,14 +199,20 @@ func equalityEntriesInPlace(candidates []valueinterfaces.Value) []valueinterface
 	return entries
 }
 
-// comparisonSummary combines an exact non-null true set with the null outcome
-// of an admitted null-propagating comparison or nonempty IN predicate.
-// Nullable operands yield Null on null input; non-nullable operands have no
-// null-input case. The original source expression and result Type are preserved.
+// comparisonSummary builds parallel outcomes for admitted null-propagating atoms.
+// Non-null inputs never yield NULL; nullable operand NULL inputs always do.
 func comparisonSummary(operand *expressions.ReferenceExpression, set value_set.ValueSet, source expressions.Expression) (*facts.PredicateSummary, error) {
-	nullTruth := foundation.Optional[foundation.TruthValue]{}
-	if operand.Type().Nullability() == foundation.MayNull {
-		nullTruth = foundation.Some(foundation.Null)
+	empty, err := set.Difference(set)
+	if err != nil {
+		return nil, err
 	}
-	return facts.NewPredicateSummary(operand, set, nullTruth, source)
+	trueSet, err := outcome_set.NewOutcomeSet(operand.Type(), set, false)
+	if err != nil {
+		return nil, err
+	}
+	nullSet, err := outcome_set.NewOutcomeSet(operand.Type(), empty, operand.Type().Nullability() == foundation.MayNull)
+	if err != nil {
+		return nil, err
+	}
+	return (predicateOutcomes{trueSet, nullSet}).legacySummary(operand, source)
 }

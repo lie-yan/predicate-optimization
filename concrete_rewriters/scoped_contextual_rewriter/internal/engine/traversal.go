@@ -61,15 +61,16 @@ func (a *RewriteAttempt) Visit(source expressions.Expression, context RewriteCon
 		}
 	}
 
-	children := source.Children()
-	proposed := make([]expressions.Expression, len(children))
+	count := source.ChildCount()
+	proposed := make([]expressions.Expression, count)
 	// A recursive child result is private to this invocation. Transfer the first
 	// nonempty evidence buffer instead of copying it; subsequent children append
 	// in order. No child result survives this transfer. Paths remain independently
 	// owned, and rejecting this parent discards the entire tentative buffer.
 	var steps []RewriteStep
 	changed := false
-	for i, child := range children {
+	for i := 0; i < count; i++ {
+		child := source.ChildAt(i)
 		result, err := a.Visit(child, context.Child(i))
 		if err != nil {
 			return RewriteResult{}, err

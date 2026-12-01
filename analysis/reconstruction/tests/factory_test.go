@@ -114,7 +114,10 @@ func TestAnalysisFactoryOwnershipAndFailures(t *testing.T) {
 		t.Fatal("integer bound did not use extraction factory")
 	}
 	extractionFactory.Requests = nil
-	must(summary.TrueSet().Complement())
+	if !must(must(summary.TrueSet().NonNullValues().Difference(summary.TrueSet().NonNullValues())).IsEmpty()) || len(extractionFactory.Requests) != 0 {
+		t.Fatal("self-difference must be empty without constructing scalar values")
+	}
+	must(summary.TrueSet().NonNullValues().Complement())
 	if len(extractionFactory.Requests) == 0 || len(reconstructionFactory.Requests) != 0 {
 		t.Fatal("extracted set lost its factory")
 	}

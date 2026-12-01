@@ -57,7 +57,7 @@ func assertTraversalEvidence(t *testing.T, a *engine.RewriteAttempt, result engi
 			t.Fatal("invalid intermediate source/Type")
 		}
 		if conclusion, present := step.Conclusion.Get(); present {
-			if !conclusion.Scope().EqualsTo(a.Scope()) || len(conclusion.Premises()) != 1 || !conclusion.Premises()[0].EqualsTo(a.Premise()) {
+			if !conclusion.Scope().EqualsTo(a.Scope()) || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 				t.Fatal("foreign or lost dependency")
 			}
 		}

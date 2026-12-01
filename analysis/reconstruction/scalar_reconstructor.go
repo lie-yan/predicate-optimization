@@ -45,13 +45,23 @@ func NewScalarReconstructor(factory valueinterfaces.ValueFactory, context functi
 // correctness. Reconstruction checks new calls without revalidating the whole source
 // graph; new identities must preserve surrounding identity/Type consistency.
 // MeasureExpression reports candidate/source sizes.
+// Summaries producing NULL on non-null inputs are retained without reconstruction.
 func (r *ScalarReconstructor) Reconstruct(summary *facts.PredicateSummary) (foundation.Optional[expressions.Expression], error) {
 	if r == nil || assertions.IsNil(r.context) || assertions.IsNil(r.factory) {
 		panic("reconstruction: expected constructed ScalarReconstructor")
 	}
 	sourceType := summary.Type().(*types.BoolType) // Also asserts summary construction.
 	absent := foundation.Optional[expressions.Expression]{}
-	set := summary.TrueSet()
+	// Legacy reconstruction models only a True region and the result at NULL
+	// input. Prove that projection lossless before inspecting candidate forms.
+	nullFree, err := summary.NullSet().NonNullValues().IsEmpty()
+	if err != nil {
+		return absent, err
+	}
+	if !nullFree {
+		return absent, nil
+	}
+	set := summary.TrueSet().NonNullValues()
 	switch set.(type) {
 	case *finite.EquatableValueSet, *sets.SortedRangeSet:
 	default:

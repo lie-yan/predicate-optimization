@@ -11,6 +11,8 @@ import (
 )
 
 // Rewrite derives a tentative complete region under this attempt's one guard.
+// It dispatches by guard nullability and records traversal completion.
+// Accept performs final candidate validation.
 // It does not create nested owners, accept the candidate or publish a replacement.
 func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	assertions.NotNilPointer(a)
@@ -18,15 +20,18 @@ func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	if err := a.checkAttempt(); err != nil {
 		return RewriteResult{}, err
 	}
-	if err := a.checkRetainedGuard(a.source); err != nil {
-		return RewriteResult{}, err
+	var result RewriteResult
+	var err error
+	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
+		result, err = a.RewriteConjuncts()
+	} else {
+		result, err = a.Visit(a.source, RewriteContext{Attempt: a})
 	}
-	result, err := a.Visit(a.source, RewriteContext{Attempt: a})
 	if err != nil {
 		return RewriteResult{}, err
 	}
 	// Mark completion after all child rollback has finished; result storage remains private.
-	// Visit and NewRewriteResult alone produce tentative, unpublished subtrees.
+	// Visit, RewriteConjuncts and NewRewriteResult alone produce tentative subtrees.
 	result.owner = a
 	return result, nil
 }
@@ -37,6 +42,9 @@ func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 func (a *RewriteAttempt) Visit(source expressions.Expression, context RewriteContext) (RewriteResult, error) {
 	if a == nil || context.Attempt != a || assertions.IsNil(source) {
 		return RewriteResult{}, fmt.Errorf("%w: visit at %v: missing source or foreign attempt", rewriter.ErrInvalidReplacement, context.Path)
+	}
+	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
+		return RewriteResult{}, invalidAcceptance("nullable attempts require conjunct traversal")
 	}
 	original, err := context.Path.Resolve(a.source)
 	if err != nil {
@@ -61,15 +69,16 @@ func (a *RewriteAttempt) Visit(source expressions.Expression, context RewriteCon
 		}
 	}
 
-	children := source.Children()
-	proposed := make([]expressions.Expression, len(children))
+	count := source.ChildCount()
+	proposed := make([]expressions.Expression, count)
 	// A recursive child result is private to this invocation. Transfer the first
 	// nonempty evidence buffer instead of copying it; subsequent children append
 	// in order. No child result survives this transfer. Paths remain independently
 	// owned, and rejecting this parent discards the entire tentative buffer.
 	var steps []RewriteStep
 	changed := false
-	for i, child := range children {
+	for i := 0; i < count; i++ {
+		child := source.ChildAt(i)
 		result, err := a.Visit(child, context.Child(i))
 		if err != nil {
 			return RewriteResult{}, err

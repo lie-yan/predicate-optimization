@@ -13,13 +13,15 @@ const (
 	KnownTruth ConclusionKind = iota + 1
 	RestrictedDomain
 	Unreachable
+	// KnownNonFalse proves a nonempty domain contains only True/NULL outcomes.
+	KnownNonFalse
 )
 
 // ScopedConclusion is immutable evidence relative to an input domain and its
-// premises. It is not authorization to replace a predicate globally. Obtain it
-// through ProveTruth or RestrictToTrue; the zero value is invalid.
+// outcome assumptions. It is not authorization to replace a predicate globally. Obtain it
+// through a proof or restriction query; the zero value is invalid.
 type ScopedConclusion struct {
-	// kind distinguishes uniform truth, a conditional restriction and unreachable inputs.
+	// kind distinguishes uniform truth, non-False evidence, restriction and unreachability.
 	kind ConclusionKind
 	// summary retains the exact predicate being analyzed.
 	summary *facts.PredicateSummary
@@ -29,8 +31,8 @@ type ScopedConclusion struct {
 	truth foundation.Optional[foundation.TruthValue]
 	// restricted is present only for RestrictedDomain.
 	restricted foundation.Optional[*InputDomain]
-	// premises records all dependencies, including the condition for restrictions.
-	premises []*Premise
+	// assumptions shares immutable domain dependencies, including restriction outcomes.
+	assumptions []*OutcomeAssumption
 }
 
 func (c ScopedConclusion) Kind() ConclusionKind             { c.assertConstructed(); return c.kind }
@@ -47,10 +49,22 @@ func (c ScopedConclusion) RestrictedDomain() foundation.Optional[*InputDomain] {
 	return c.restricted
 }
 
-// Premises returns an owned slice sharing immutable occurrence tokens.
-func (c ScopedConclusion) Premises() []*Premise {
+// AssumptionCount returns the number of dependencies in retained order.
+func (c ScopedConclusion) AssumptionCount() int {
 	c.assertConstructed()
-	return append([]*Premise(nil), c.premises...)
+	return len(c.assumptions)
+}
+
+// AssumptionAt returns a shared immutable dependency; an out-of-range index panics.
+func (c ScopedConclusion) AssumptionAt(index int) *OutcomeAssumption {
+	c.assertConstructed()
+	return c.assumptions[index]
+}
+
+// Assumptions returns an owned slice sharing immutable labeled dependencies.
+func (c ScopedConclusion) Assumptions() []*OutcomeAssumption {
+	c.assertConstructed()
+	return append([]*OutcomeAssumption(nil), c.assumptions...)
 }
 
 func (c ScopedConclusion) assertConstructed() {

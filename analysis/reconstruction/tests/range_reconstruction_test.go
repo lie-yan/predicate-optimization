@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/reconstruction"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	sets "github.com/lie-yan/predicate-optimization/analysis/value_set/sorted_range_set"
@@ -90,11 +91,13 @@ func TestRangeReconstructionMatchesInterpreter(t *testing.T) {
 					summary := summaryOf(sourceContext, source)
 					// Constant composition can select a discrete representation; convert
 					// it exactly so this suite exercises the range reconstruction path.
-					if discrete, ok := summary.TrueSet().(*finite.EquatableValueSet); ok {
-						summary = must(facts.NewPredicateSummary(summary.Operand(), must(discrete.ToSortedRangeSet()), summary.NullTruth(), source))
+					if discrete, ok := summary.TrueSet().NonNullValues().(*finite.EquatableValueSet); ok {
+						trueInputs := must(input_value_set.NewInputValueSet(summary.Operand().Type(), must(discrete.ToSortedRangeSet()), summary.TrueSet().IncludesNull()))
+						nullInputs := summary.NullSet()
+						summary = must(facts.NewPredicateSummary(summary.Operand(), trueInputs, nullInputs, source))
 					}
 					candidate, present := must(reconstructor.Reconstruct(summary)).Get()
-					empty, universal := must(summary.TrueSet().IsEmpty()), must(summary.TrueSet().IsUniversal())
+					empty, universal := must(summary.TrueSet().NonNullValues().IsEmpty()), must(summary.TrueSet().NonNullValues().IsUniversal())
 					nullTruth, nullable := summary.NullTruth().Get()
 					constantTruth := foundation.False
 					if universal {
@@ -102,7 +105,7 @@ func TestRangeReconstructionMatchesInterpreter(t *testing.T) {
 					}
 					expectAbsent := (empty || universal) && nullable && nullTruth != constantTruth
 					if present == expectAbsent {
-						t.Fatalf("unexpected presence for %s: %s", source, summary.TrueSet())
+						t.Fatalf("unexpected presence for %s: %s", source, summary.TrueSet().NonNullValues())
 					}
 					if !present {
 						continue
@@ -110,7 +113,7 @@ func TestRangeReconstructionMatchesInterpreter(t *testing.T) {
 					checkEquivalent(t, target, source, candidate, inputs)
 					if _, constant := candidate.(*expressions.LiteralExpression); !constant {
 						roundTrip := summaryOf(target, candidate)
-						if !must(summary.TrueSet().EqualsTo(roundTrip.TrueSet())) || summary.NullTruth() != roundTrip.NullTruth() {
+						if !must(summary.TrueSet().EqualsTo(roundTrip.TrueSet())) || !must(summary.NullSet().EqualsTo(roundTrip.NullSet())) {
 							t.Fatalf("range round trip changed: %s -> %s", source, candidate)
 						}
 					}
@@ -182,7 +185,9 @@ func TestRangeSizesAndSourceAlternative(t *testing.T) {
 	source := membership(ref, entries...)
 	// This exact range representation merges adjacent points into two intervals.
 	set := must(sets.NewSortedRangeSet(testbedvalues.ValueFactory{}, typ, points, false))
-	summary := must(facts.NewPredicateSummary(ref, set, foundation.Optional[foundation.TruthValue]{}, source))
+	trueInputs := must(input_value_set.NewInputValueSet(ref.Type(), set, false))
+	nullInputs := must(input_value_set.NewInputValueSet(ref.Type(), must(set.Difference(set)), false))
+	summary := must(facts.NewPredicateSummary(ref, trueInputs, nullInputs, source))
 	candidate, present := must(reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context).Reconstruct(summary)).Get()
 	if !present {
 		t.Fatal("range candidate missing")

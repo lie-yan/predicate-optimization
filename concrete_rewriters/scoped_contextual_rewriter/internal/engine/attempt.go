@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
@@ -56,18 +57,32 @@ func (p OccurrencePath) Resolve(source expressions.Expression) (expressions.Expr
 // RewriteAttempt owns one conditional restriction under a retained guard.
 // Constructed records are read-only; source expressions and analysis data are shared.
 type RewriteAttempt struct {
-	rule    *Engine                        // Engine whose analysis and eligibility contracts apply.
-	source  *expressions.LogicalExpression // Original AND region for this attempt.
-	scope   *scoped_reasoning.Scope        // Fresh identity for this attempt's assumptions.
-	guard   GuardCandidate                 // Selected occurrence with an independently owned path.
-	premise *scoped_reasoning.Premise      // The single retained occurrence justifying the restriction.
-	input   *scoped_reasoning.InputDomain  // Proper nonempty restriction conditional on that premise.
+	// rule supplies analysis and eligibility contracts.
+	rule *Engine
+	// source is the original AND region.
+	source *expressions.LogicalExpression
+	// scope owns this attempt's alternative assumptions.
+	scope *scoped_reasoning.Scope
+	// guard identifies the retained occurrence with an owned path.
+	guard GuardCandidate
+	// premise identifies the guard independently of its assumed outcome.
+	premise *scoped_reasoning.Premise
+	// input is the proper nonempty guard-True restriction.
+	input *scoped_reasoning.InputDomain
+	// original contains all inputs before assuming an outcome.
+	original *scoped_reasoning.InputDomain
+	// trueRestriction records the guard-True derivation from original.
+	trueRestriction scoped_reasoning.ScopedConclusion
+	// nullRestriction records a nullable guard's NULL branch, including unreachability.
+	nullRestriction foundation.Optional[scoped_reasoning.ScopedConclusion]
 }
 
 // RewriteContext locates a visit within the attempt's original source snapshot.
 type RewriteContext struct {
-	Attempt *RewriteAttempt // Shared read-only owner and its conditional inputs.
-	Path    OccurrencePath  // Owned ordered child edges from the owner's source root.
+	// Shared read-only owner and its conditional inputs.
+	Attempt *RewriteAttempt
+	// Owned ordered child edges from the owner's source root.
+	Path OccurrencePath
 }
 
 // Child retains the owner and extends the source path with independent storage.
@@ -76,7 +91,8 @@ func (c RewriteContext) Child(index int) RewriteContext {
 }
 
 // NewAttempt consumes a guard selected for source; selection establishes its
-// AND-only path, complete exact summary and Bool! Type. It neither re-extracts
+// AND-only path and complete exact summary. Internal callers may supply Bool?
+// guards, which use certified AND-only rewriting. It neither re-extracts
 // nor evaluates the guard. Errors propagate; absence means no useful restriction.
 //
 // For non-nullable Int64 x in x IN [1, 2] AND NOT(x == 3), selecting the
@@ -94,6 +110,16 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 	assertions.NotNilPointer(r)
 	assertions.NotNilPointer(source)
 
+	if assertions.IsNil(guard.Expression) || guard.Summary == nil || guard.Summary.Source() != guard.Expression {
+		return absent, invalidAcceptance("guard must identify its exact summary source")
+	}
+	if source.Operator() != foundation.And {
+		return absent, invalidAcceptance("attempt source must be AND")
+	}
+	if err := checkConjunct(source, guard.Path, guard.Expression); err != nil {
+		return absent, err
+	}
+
 	// Begin with all values admitted by the operand's declared Type. ValueSet
 	// covers non-null values only; NULL is tracked independently in InputDomain.
 	operand := guard.Summary.Operand()
@@ -103,7 +129,11 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 	}
 
 	scope := scoped_reasoning.NewScope()
-	input, err := scoped_reasoning.NewInputDomain(scope, operand, universe, operand.Type().Nullability() == foundation.MayNull, nil)
+	region, err := input_value_set.NewInputValueSet(operand.Type(), universe, operand.Type().Nullability() == foundation.MayNull)
+	if err != nil {
+		return absent, err
+	}
+	input, err := scoped_reasoning.NewInputDomain(scope, operand, region, nil)
 	if err != nil {
 		return absent, err
 	}
@@ -116,7 +146,7 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 	if err != nil {
 		return absent, err
 	}
-	conclusion, err := scoped_reasoning.RestrictToTrue(guard.Summary, input, premise)
+	conclusion, err := scoped_reasoning.RestrictToOutcome(guard.Summary, input, premise, foundation.True)
 	if err != nil {
 		return absent, err
 	}
@@ -129,16 +159,23 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 
 	// A tautology supplies no narrower inputs. Compare both non-null values and
 	// null possibility: removing NULL alone is a proper restriction as well.
-	sameValues, err := restricted.PossibleValues().EqualsTo(input.PossibleValues())
+	sameValues, err := restricted.InputSet().EqualsTo(input.InputSet())
 	if err != nil {
 		return absent, err
 	}
-	if sameValues && restricted.NullPossible() == input.NullPossible() {
+	if sameValues {
 		return absent, nil
 	}
 
 	guard.Path = guard.Path.Clone()
-	attempt := &RewriteAttempt{rule: r, source: source, scope: scope, guard: guard, premise: premise, input: restricted}
+	attempt := &RewriteAttempt{rule: r, source: source, scope: scope, guard: guard, premise: premise, input: restricted, original: input, trueRestriction: conclusion}
+	if guard.Expression.Type().Nullability() == foundation.MayNull {
+		nullRestriction, err := scoped_reasoning.RestrictToOutcome(guard.Summary, input, premise, foundation.Null)
+		if err != nil {
+			return absent, err
+		}
+		attempt.nullRestriction = foundation.Some(nullRestriction)
+	}
 	return foundation.Some(attempt), nil
 }
 
@@ -163,3 +200,17 @@ func (a *RewriteAttempt) Premise() *scoped_reasoning.Premise { return a.premise 
 
 // Returns the immutable guard-derived input domain.
 func (a *RewriteAttempt) Input() *scoped_reasoning.InputDomain { return a.input }
+
+// OriginalInput returns inputs before either guard-outcome assumption.
+func (a *RewriteAttempt) OriginalInput() *scoped_reasoning.InputDomain { return a.original }
+
+// TrueRestriction returns the nonempty guard-True branch and its derivation.
+func (a *RewriteAttempt) TrueRestriction() scoped_reasoning.ScopedConclusion {
+	return a.trueRestriction
+}
+
+// NullRestriction returns a nullable guard's NULL restriction or explicit unreachability.
+// Absence means the guard is declared non-nullable.
+func (a *RewriteAttempt) NullRestriction() foundation.Optional[scoped_reasoning.ScopedConclusion] {
+	return a.nullRestriction
+}

@@ -49,7 +49,7 @@ The implemented public rule follows this flow:
 flowchart LR
     S["<b>Original AND region</b><br/>Immutable source tree"]
     C["<b>EnumerateConjuncts</b><br/>Ordered occurrences and paths"]
-    G["<b>SelectGuards</b><br/>Exact Bool! summaries and potential targets"]
+    G["<b>SelectGuards</b><br/>Exact Bool!/Bool? summaries and potential targets"]
     A["<b>NewAttempt</b><br/>Fresh scope, one premise, restricted inputs"]
     T["<b>Rewrite / Visit</b><br/>Private traversal, cleanup and evidence rollback"]
     R["<b>Accept</b><br/>Construction, guard, dependencies and size"]
@@ -60,7 +60,9 @@ flowchart LR
     R --> P
 ```
 
-Here `Bool!` means non-nullable Boolean and `Bool?` means nullable Boolean. The initial guard contract requires declared `Bool!`; finding non-null values among passing rows does not establish that the guard is two-valued everywhere.
+Here `Bool!` means non-nullable Boolean and `Bool?` means nullable Boolean. Both are admitted as exact guards. Bool! guards permit scoped literal substitution; Bool? guards permit only certified whole-conjunct neutralization through AND, preserving both True and NULL branches.
+
+For nullable `x`, `x IN [1] AND x IN [1, 2]` now becomes `x IN [1] AND True:Bool?`. A separate Boolean cleanup pass reduces that to `x IN [1]`; at NULL input, all stages return NULL. Either source order is supported: a broader first guard may decline, allowing the later narrower guard to prove a reduction. Contradictions and nested-NOT substitutions still require their own full three-valued justification.
 
 ## Occurrences: where a guard belongs
 
@@ -101,7 +103,7 @@ If two edges share one immutable `G` object, `[0]` and `[1]` still identify diff
 
 `SelectGuards` scans the conjunctive view in source order. For each complete conjunct it:
 
-1. Requires a declared `Bool!` result.
+1. Requires a declared Boolean (`Bool!` or `Bool?`) result.
 2. Uses `ScalarExtractor` to obtain an exact single-operand summary of the whole conjunct.
 3. Uses `HasPotentialTarget` to find the same operand in another conjunct subtree.
 
@@ -118,29 +120,29 @@ Each `GuardCandidate` retains its owned path, original expression and exact `Pre
 
 The last example explains why selection collects alternatives. Assuming `x > 0` fixes neither stronger predicate's truth; a later attempt using `x > 5` can establish `x > 0`. A potential target is an opportunity to investigate, not a successful proof.
 
-Nullable comparisons ordinarily produce `Bool?` and are excluded before extraction. Mixed-operand and unsupported predicates cannot provide an exact single-operand guard summary, although their exposed children may still be potential targets of another guard.
+Nullable comparisons ordinarily produce `Bool?` and use the restricted conjunct route. Mixed-operand and unsupported predicates cannot provide an exact single-operand guard summary, although their exposed children may still be potential targets of another guard.
 
 ## Constructing a scoped attempt
 
-`NewAttempt` consumes a guard selected for its original source. It relies on selection's AND-only path, complete exact summary and declared Bool! contract. Construction does not repeat extraction or query providers.
+`NewAttempt` consumes an exact guard candidate for its original source. It validates the source occurrence and AND-only path without repeating extraction or querying providers. Public selection admits exact Bool! and Bool? candidates; the declared guard nullability selects the later traversal.
+
+The attempt retains `OriginalInput()`, the nonempty `TrueRestriction()` and its `Input()` domain. For a nullable guard, `NullRestriction()` retains either a NULL branch domain or an explicit `Unreachable` conclusion. Both restrictions come independently from the original universe and share the guard occurrence with distinct True/Null labels. Non-nullable guards have no NULL restriction record. Empty True branches and unchanged True domains still decline construction.
 
 For the guard `x IN [1, 2]` at `[0]`:
 
 ```text
 Initial InputDomain:
     Operand        = original reference x: Int64!
-    PossibleValues = all Int64 values
-    NullPossible   = false
+    InputSet       = all Int64 values, excluding NULL
     Premises       = []
 
 Restricted InputDomain:
     Operand        = the same reference x: Int64!
-    PossibleValues = {1, 2}
-    NullPossible   = false
+    InputSet       = {1, 2}, excluding NULL
     Premises       = [P: guard occurrence at [0] is true]
 ```
 
-The non-null universe is an empty-exclusion `EquatableValueSet`. Null possibility is represented separately, so the reference's declared Type remains unchanged. `RestrictToTrue` intersects the universe with the guard's true set, handles the null-input outcome and attaches the guard premise.
+The non-null universe is an empty-exclusion `EquatableValueSet`. Null possibility is represented separately, so the reference's declared Type remains unchanged. `RestrictToOutcome(..., foundation.True)` intersects the universe with the guard's true set, handles the null-input outcome and attaches the guard premise.
 
 ```mermaid
 flowchart BT
@@ -204,15 +206,34 @@ An absent conclusion is reserved for fixed logical cleanup. The constructor chec
 
 `NewRewriteResult` copies its step slice and every retained path. Parents include evidence only from accepted children. A rejected child can return its original expression with no tentative steps, leaving independently retained sibling results intact. Record tests cover ownership rules; attempt traversal implements child traversal and rollback. Rebuilding a parent without an additional local simplification needs no new step.
 
+## Nullable conjunct certificates
+
+`NewConjunctCertificate(context, target, trueEvidence, nullEvidence)` checks both semantic obligations for neutralizing one complete conjunct under a retained nullable guard:
+
+- On the guard-True domain, the target has `KnownTruth(True)`.
+- On the guard-NULL domain, the same target summary has `KnownNonFalse`; if that branch is empty, supply the guard's `Unreachable` restriction instead.
+
+Both evidence arguments must be present and contain constructed conclusions. Missing evidence is an error, distinct from a proved empty branch. The constructor checks the exact source snapshot and target occurrence, full Types, operand, owner, branch domain identity, scope and outcome-labeled guard dependency. Paths must follow AND ancestors and cannot overlap the protected guard. Shared objects at distinct paths remain distinct occurrences; certificate paths are copied on construction and access.
+
+Certificate construction validates the occurrence and both branch obligations. Step construction checks only certificate binding and the exact-Type True replacement; acceptance revalidates the evidence. The original guard occurrence is established by `NewAttempt`, and acceptance separately verifies its retention in the candidate. Exact source, domain and premise identities preserve their constructor-established Type and scope invariants.
+
+`ConjunctCertificate` is immutable semantic evidence with derivation kind `NullableConjunctNeutralization`. Existing steps explicitly distinguish `UniformTruthSubstitution` from `UnconditionalCleanup`. A nullable certificate is never encoded by an absent step conclusion.
+
+`ProveConjunct` now extracts the complete original target, proves both branch obligations, and checks `CanOmit` over the original full declared domain before producing an exact-Type True literal. Unsupported analysis, a different operand, an unproved obligation or omission refusal declines the target. Operational errors propagate. `NewConjunctStep` binds the certificate to its exact owner, target path and True replacement; an equal shared object at another path cannot reuse that certificate. Steps carry the explicit nullable derivation kind and certificate rather than a uniform-truth conclusion.
+
+`RewriteConjuncts` builds a tentative nullable region in stored order. It first attempts whole-conjunct neutralization, then descends only through AND nodes. A declined NOT, OR or call remains whole. The guard and its ancestors remain protected from substitution, and rebuilt AND nodes retain their arity and order after the existing changed-children check. Rejected rebuilds discard their child evidence; errors return no partial tree or steps. Neutral True literals remain for a separate cleanup pass.
+
+`Rewrite` dispatches nullable attempts to `RewriteConjuncts` and records traversal completion. `Accept` performs final whole-result validation. Calling `RewriteConjuncts` directly still returns tentative evidence that `Accept` rejects. Unrestricted `Visit`, `ProveLiteral` and ordinary `NewStep` continue to reject nullable attempts. Public guard selection admits both Bool! and Bool? summaries, routing nullable guards through these certificates.
+
 ## Proving a constant at one occurrence
 
-`RewriteAttempt.ProveLiteral` now implements the local substitution step. Given the original target `x == 3` under the guard `x IN [1, 2]`, it keeps the target's exact global true set `{3}`, then asks `ProveTruth` about the attempt's possible inputs `{1, 2}`. Their disjointness establishes False in that scope. It does not turn the restricted input domain into a new global predicate summary.
+`RewriteAttempt.ProveLiteral` now implements the local substitution step. Given the original target `x == 3` under the guard `x IN [1, 2]`, it keeps the target's exact global true set `{3}`, then asks `ProveUniformTruth` about the attempt's possible inputs `{1, 2}`. Their disjointness establishes False in that scope. It does not turn the restricted input domain into a new global predicate summary.
 
 ```mermaid
 flowchart LR
     TARGET["<b>Original occurrence</b><br/>Validate owner and source path"]
     EXTRACT["<b>Extract</b><br/>Exact Boolean summary of the target"]
-    PROVE["<b>ProveTruth</b><br/>Same operand under attempt inputs"]
+    PROVE["<b>ProveUniformTruth</b><br/>Same operand under attempt inputs"]
     OMIT["<b>CanOmit</b><br/>May the original computation disappear?"]
     RESULT["<b>Tentative result</b><br/>Typed literal and one checked proof step"]
     TARGET -->|outside protected paths| EXTRACT
@@ -360,7 +381,7 @@ For example, a later proof that a `Bool?` target is always true must produce `Tr
 
 ## Private occurrence-aware traversal
 
-Attempt traversal connects the helpers through `RewriteAttempt.Rewrite()` and `Visit(source, context)`. The result is a tentative complete region plus retained evidence. The public callback now invokes this traversal and publishes its result only after Accept succeeds.
+For Bool! guards, attempt traversal connects the helpers through `RewriteAttempt.Rewrite()` and `Visit(source, context)`. Nullable attempts use the AND-only route described above. The result is a tentative complete region plus retained evidence. The public callback now invokes this traversal and publishes its result only after Accept succeeds.
 
 At each original occurrence, traversal follows this order:
 
@@ -470,7 +491,9 @@ flowchart LR
 | Equal or enlarged candidate assembled outside the recorded traversal | Contract error: equivalence alone supplies no construction evidence. |
 | Combining two attempts to delete each other's guard | Contract error: neither premise remains justified. |
 
-Acceptance repeats no scalar extraction, set reasoning, provider queries or evaluation. It checks attempt associations, result Type, retained guard and completing owner; local step validation has already occurred during the encapsulated traversal. It then applies `Improves`. The current traversal never grows a valid candidate; separate policy tests cover the larger-measure rejection policy. No partly rebuilt result escapes on an error.
+Acceptance repeats no scalar extraction, set reasoning, provider queries or evaluation. It checks attempt associations, result Type, retained guard and completing owner. Nullable attempts additionally validate their original inputs and both independently labeled restrictions. Each nullable step must carry its own two-branch certificate, exact source occurrence and exact-Type True replacement, with no ordinary uniform-substitution conclusion.
+
+At acceptance, the engine matches the candidate against the recorded steps in traversal order. Changed leaves must be the certified replacements; changed ancestors must preserve AND structure, arity and Types. Missing, duplicate, overlapping, unused or foreign evidence is an error. These checks run before `Improves`, so a smaller or unchanged candidate cannot bypass proof validation. Bool! traversal retains its existing construction checks. Acceptance then applies `Improves`. The current traversal never grows a valid candidate; separate policy tests cover the larger-measure rejection policy. No partly rebuilt result escapes on an error.
 
 ## Public traversal and fallback
 
@@ -542,7 +565,7 @@ Composition coverage checks the public contextual pass and standalone cleanup to
 | `x < 0 AND x < 1` | The contextual pass produces `x < 0 AND True`; cleanup retains `x < 0`. |
 | `(x != 0) AND (x < 0 OR x > 0)` for float | NaN satisfies the guard but fails the ordered disjunction; the result must remain false there. |
 | `x IN [NaN, 0] AND x == 0` | The guard admits both signed zeros, excludes NaN and is sufficient after cleanup. |
-| Nullable guard | Retain the nullable guard boundary; a NULL input must retain its three-valued result. |
+| Nullable guard | Neutralize only certified complete conjuncts through AND; preserve all three-valued results. |
 | Nullable target becomes a known constant | Preserve its full declared Type, even when that prevents collapsing the whole group. |
 
 [Shared-context fixtures](tests/shared_context_test.go) place one target instance under two independent guards and outside both owners, using separate guard, target and membership providers. Equal column IDs on distinct reference objects still match, while conclusions remain local to occurrences. Missing scalar or Boolean input produces a residual; present NULL produces a known typed value where determined. Completing residual bindings verifies semantics without requiring the residual trees to look alike.
@@ -616,7 +639,7 @@ The example uses the standard testbed provider and stable complete bindings. Pro
 | [Shared cleanup.go](../internal/boolean_cleanup/cleanup.go) | Typed truth literals and local Boolean cleanup called directly by the engine. |
 | [Shared cleanup](../internal/boolean_cleanup/cleanup.go), [eligibility](../internal/boolean_cleanup/eligibility.go) | Single implementation of Boolean identities and their evaluation checks. |
 
-[Internal engine tests](tests/engine/) live separately from implementation under `tests/engine/`. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable exclusions, provider failures, omission boundaries and unchanged/unreachable restrictions.
+[Internal engine tests](tests/engine/) normally live under `tests/engine/`. The private-state fault tests in `internal/engine/conjunct_acceptance_test.go` deliberately corrupt completed records to exercise publication checks inaccessible through ordinary accessors. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable reductions and unsafe-context rejection, provider failures, omission boundaries and unchanged/unreachable restrictions.
 
 From the repository root:
 
@@ -630,3 +653,15 @@ The debug tag enables the shared nil-precondition assertions. `make check` runs 
 ## Limitations
 
 General optimizer orchestration, bounded-work fallback, and live Milvus compatibility validation remain open. Apply array normalization and grouping as separate passes when their admission contracts hold.
+
+### Outcome-labeled dependencies
+
+Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Nullable attempts retain independent True/NULL restrictions and use checked conjunct certificates with final validation at acceptance. Public selection admits exact nullable guards without changing source-form admission or adding an implicit fixed-point loop.
+
+## Nullable phase validation
+
+[Nullable phase-gate tests](tests/nullable_phase_gate_test.go) exercise successful reductions over Bool, Int64, VARCHAR, Float32 and Float64, including NULL inputs, NaN candidates, infinities and signed zero. They compare source, typed-True intermediate and separate cleanup results with independent expected truths, then repeat the passes after guard paths change. Shared-target fixtures use separate paired providers and retain occurrence-specific assumptions.
+
+[Provider boundary tests](tests/provider_boundaries_test.go) cover both operand nullabilities, late failures after earlier progress, clean retries and retained evaluation failures on all three guard outcomes. [Touchstone tests](tests/touchstone_test.go) preserve the non-nullable expected reduction and nullable counterexamples while demonstrating safe removal of a duplicate nullable guard. These are local semantic fixtures, not live Milvus or query-latency validation.
+
+The stable `BenchmarkScopedOutcomeBaseline` workloads measure optimizer work only. Nullable redundancy now reduces, while nullable contradiction still declines after analysis. Pre-Phase-B nullable timings measured early exclusion, so they are not equivalent-work comparisons. The local phase-gate run also found 6–17% higher non-null optimizer medians versus pre-Phase-B `465f861`; performance remains a follow-up opportunity rather than a claim of this feature.

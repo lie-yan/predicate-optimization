@@ -4,7 +4,7 @@ import (
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
 	"github.com/lie-yan/predicate-optimization/analysis/internal/diagnostics"
 
-	"github.com/lie-yan/predicate-optimization/analysis/value_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -57,91 +57,45 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 	if operand == nil {
 		return nil, diagnostics.ConstantOnly()
 	}
-	// Lift constants to universal/empty sets and collect each child's null-input outcome.
-	var set value_set.ValueSet
+	// Lift admitted non-null literals into the common operand universe.
+	var combined predicateInputSets
 	for i, summary := range summaries {
-		var childSet value_set.ValueSet
+		var child predicateInputSets
 		var err error
 		if summary != nil {
-			childSet = summary.TrueSet()
-			if truth, present := summary.NullTruth().Get(); present {
-				truths[i] = truth
-			}
-		} else if truths[i] == foundation.True {
-			childSet, err = finite.NewExcludedEquatableValueSet(e.factory, operand.Type(), nil)
+			child = predicateInputSets{summary.TrueSet(), summary.NullSet()}
 		} else {
-			childSet, err = finite.NewEquatableValueSet(e.factory, operand.Type(), nil)
+			empty, createErr := finite.NewEquatableValueSet(e.factory, operand.Type(), nil)
+			if createErr != nil {
+				return nil, createErr
+			}
+			emptyOutcome, createErr := input_value_set.NewInputValueSet(operand.Type(), empty, false)
+			if createErr != nil {
+				return nil, createErr
+			}
+			child = predicateInputSets{emptyOutcome, emptyOutcome}
+			if truths[i] == foundation.True {
+				child.trueSet, err = emptyOutcome.Complement()
+				if err != nil {
+					return nil, err
+				}
+			}
 		}
-		if err != nil {
-			return nil, err
-		}
-		// Seed the fold with the first set, then intersect for AND or union for OR.
 		if i == 0 {
-			set = childSet
+			combined = child
 			continue
 		}
-		switch node.Operator() {
-		case foundation.And:
-			set, err = set.Intersect(childSet)
-		case foundation.Or:
-			set, err = set.Union(childSet)
-		}
+		combined, err = combined.combine(node.Operator(), child)
 		if err != nil {
 			return nil, err
 		}
 	}
-	// Unary NOT complements the entire non-null universe, including NaN for floats.
 	if node.Operator() == foundation.Not {
 		var err error
-		set, err = set.Complement()
+		combined, err = combined.negate()
 		if err != nil {
 			return nil, err
 		}
 	}
-	// Compose null-input truth separately and preserve the original source and result Type.
-	nullTruth := foundation.Optional[foundation.TruthValue]{}
-	if operand.Type().Nullability() == foundation.MayNull {
-		nullTruth = foundation.Some(composeNullTruth(node.Operator(), truths))
-	}
-	return facts.NewPredicateSummary(operand, set, nullTruth, node)
-}
-
-// composeNullTruth applies three-valued Boolean logic to the outcomes at null
-// input, independently of the set algebra over non-null inputs.
-func composeNullTruth(operator foundation.LogicalOperator, truths []foundation.TruthValue) foundation.TruthValue {
-	// NOT swaps True and False while preserving Null.
-	if operator == foundation.Not {
-		switch truths[0] {
-		case foundation.True:
-			return foundation.False
-		case foundation.False:
-			return foundation.True
-		default:
-			return foundation.Null
-		}
-	}
-	// For AND, False dominates; otherwise any Null yields Null, and all True yields True.
-	if operator == foundation.And {
-		result := foundation.True
-		for _, truth := range truths {
-			if truth == foundation.False {
-				return foundation.False
-			}
-			if truth == foundation.Null {
-				result = foundation.Null
-			}
-		}
-		return result
-	}
-	// For OR, True dominates; otherwise any Null yields Null, and all False yields False.
-	result := foundation.False
-	for _, truth := range truths {
-		if truth == foundation.True {
-			return foundation.True
-		}
-		if truth == foundation.Null {
-			result = foundation.Null
-		}
-	}
-	return result
+	return facts.NewPredicateSummary(operand, combined.trueSet, combined.nullSet, node)
 }

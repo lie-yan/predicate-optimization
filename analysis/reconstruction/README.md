@@ -8,12 +8,15 @@ The package supports discrete inclusion/exclusion sets represented by `Equatable
 
 The summary producer establishes valid immutable source input and the exactness of its facts; expressions/utils.ValidateForOptimization can establish graph validity at entry. Reconstruct does not revalidate the source graph. It resolves and checks new target invocations, uses checked construction and retains its NULL/Type admission gates. A successful candidate is valid and equivalent under those contracts; size/cost acceptance remains the caller's decision. Introducing new identities must preserve surrounding canonical key/Type associations.
 
+Generalized summaries can produce NULL on non-null operand inputs. `Reconstruct` first proves that `NullSet().NonNullValues()` is empty. Otherwise it returns absence so the caller retains the source. A failed emptiness query propagates as an error. The existing reconstruction algorithm and its non-null projection are used only after this check; no generalized reconstruction forms are introduced.
+
 ## Inputs, output and responsibilities
 
 | Input | Information used |
 | --- | --- |
 | `PredicateSummary.Operand()` | The shared reference expression and its full declared Type. |
-| `PredicateSummary.TrueSet()` | Exactly which non-null operand values make the predicate true; other non-null inputs produce False. |
+| `PredicateSummary.NullSet()` | Its non-null component must be empty before legacy reconstruction can proceed. |
+| `PredicateSummary.TrueSet().NonNullValues()` | Non-null True inputs; other non-null inputs are False only after the NULL-region gate passes. |
 | `PredicateSummary.NullTruth()` | The predicate's result at NULL input, present exactly when the operand is nullable. |
 | `PredicateSummary.Type()` | The Boolean result Type the candidate must preserve, including nullability. |
 | Target `FunctionContext` | Comparison lookup and metadata used to admit the generated operations. |
@@ -118,7 +121,7 @@ The generated forms also derive result nullability from the operand. The source'
 ```text
 Operand Type:       Int64!
 Source result Type: Bool?
-TrueSet:            {3}
+TrueSet:         {3}
 NullTruth:          absent
 ```
 

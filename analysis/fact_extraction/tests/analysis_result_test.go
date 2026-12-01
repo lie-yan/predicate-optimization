@@ -3,9 +3,9 @@ package fact_extraction_test
 import (
 	"testing"
 
-	"github.com/lie-yan/predicate-optimization/analysis/facts"
-
 	"github.com/lie-yan/predicate-optimization/analysis/fact_extraction"
+	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -19,13 +19,15 @@ func TestAnalysisResultDistinguishesExactEmptyNullAndUnsupported(t *testing.T) {
 	not := must(expressions.NewLogicalExpression(foundation.Not, []expressions.Expression{ref}))
 	source := must(expressions.NewLogicalExpression(foundation.And, []expressions.Expression{ref, not}))
 	empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
-	summary := must(facts.NewPredicateSummary(ref, empty, foundation.Some(foundation.Null), source))
+	trueInputs := must(input_value_set.NewInputValueSet(ref.Type(), empty, false))
+	nullInputs := must(input_value_set.NewInputValueSet(ref.Type(), empty, true))
+	summary := must(facts.NewPredicateSummary(ref, trueInputs, nullInputs, source))
 	exact := fact_extraction.NewExactAnalysisResult(summary)
 	if exact.Status() != fact_extraction.Exact || exact.Source() != source || exact.Type() != source.Type() {
 		t.Fatal("exact result lost status/source/type")
 	}
 	got, present := exact.Summary().Get()
-	if !present || got != summary || !must(got.TrueSet().IsEmpty()) {
+	if !present || got != summary || !must(got.TrueSet().NonNullValues().IsEmpty()) {
 		t.Fatal("exact empty region confused with absent summary")
 	}
 	if truth, present := got.NullTruth().Get(); !present || truth != foundation.Null {

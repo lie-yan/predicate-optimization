@@ -10,8 +10,8 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-// valueArray owns unique normalized Values. Orderable domains use ascending
-// storage, binary search and merge operations; other domains use equality scans.
+// valueArray stores unique normalized Values in immutable, shareable slices.
+// Orderable domains use sorted storage, binary search and merges; others use equality scans.
 // Currently Boolean is the only unordered domain, with at most two entries.
 // Arrays are immutable after construction. Binary methods require compatible
 // element Types and ordering modes, as checked by EquatableValueSet.
@@ -61,6 +61,12 @@ func (a valueArray) contains(v valueinterfaces.Value) bool {
 }
 
 func (a valueArray) union(b valueArray) valueArray {
+	if len(a.values) == 0 {
+		return b
+	}
+	if len(b.values) == 0 {
+		return a
+	}
 	result := valueArray{ordered: a.ordered, values: make([]valueinterfaces.Value, 0, len(a.values)+len(b.values))}
 	if !a.ordered {
 		result.values = append(result.values, a.values...)
@@ -91,6 +97,33 @@ func (a valueArray) union(b valueArray) valueArray {
 	return result
 }
 
+// intersectionSize counts shared normalized entries without allocating a result.
+func (a valueArray) intersectionSize(b valueArray) int {
+	shared := 0
+	if !a.ordered {
+		for _, v := range a.values {
+			if b.contains(v) {
+				shared++
+			}
+		}
+		return shared
+	}
+	i, j := 0, 0
+	for i < len(a.values) && j < len(b.values) {
+		switch c := compareOrderedValues(a.values[i], b.values[j]); {
+		case c < 0:
+			i++
+		case c > 0:
+			j++
+		default:
+			shared++
+			i++
+			j++
+		}
+	}
+	return shared
+}
+
 func (a valueArray) intersect(b valueArray) valueArray {
 	result := valueArray{ordered: a.ordered, values: make([]valueinterfaces.Value, 0, min(len(a.values), len(b.values)))}
 	if !a.ordered {
@@ -118,6 +151,9 @@ func (a valueArray) intersect(b valueArray) valueArray {
 }
 
 func (a valueArray) difference(b valueArray) valueArray {
+	if len(b.values) == 0 {
+		return a
+	}
 	result := valueArray{ordered: a.ordered, values: make([]valueinterfaces.Value, 0, len(a.values))}
 	if !a.ordered {
 		for _, v := range a.values {

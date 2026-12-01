@@ -49,7 +49,7 @@ func TestScalarDomainsConditionalProofOwnership(t *testing.T) {
 					t.Fatal("wrong truth or lost exact Type instance")
 				}
 				conclusion, ok := result.Steps()[0].Conclusion.Get()
-				if !ok || conclusion.InputDomain() != attempt.Input() || len(conclusion.Premises()) != 1 || !conclusion.Premises()[0].EqualsTo(attempt.Premise()) || conclusion.Summary().Source() != target {
+				if !ok || conclusion.InputDomain() != attempt.Input() || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) || conclusion.Summary().Source() != target {
 					t.Fatal("proof lost owner association")
 				}
 				if previous != nil && (previous.Scope().EqualsTo(attempt.Scope()) || previous.Premise().EqualsTo(attempt.Premise())) {

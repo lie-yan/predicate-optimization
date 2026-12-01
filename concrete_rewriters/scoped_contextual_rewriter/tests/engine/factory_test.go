@@ -69,7 +69,7 @@ func TestScopedProofFactoryForwarding(t *testing.T) {
 		t.Fatal("engine extractor lost factory")
 	}
 	factory.Requests = nil
-	must(ranged.Input().PossibleValues().Complement())
+	must(ranged.Input().InputSet().NonNullValues().Complement())
 	if len(factory.Requests) == 0 {
 		t.Fatal("scoped input domain lost factory")
 	}

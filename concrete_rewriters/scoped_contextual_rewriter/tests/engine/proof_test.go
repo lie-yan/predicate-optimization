@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/concrete_rewriters/internal/boolean_cleanup"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
@@ -59,7 +60,7 @@ func TestProveLiteralFiniteAndRangeTargets(t *testing.T) {
 			}
 			step := result.Steps()[0]
 			proof, hasProof := step.Conclusion.Get()
-			if !hasProof || proof.Summary().Source() != target || proof.InputDomain() != attempt.Input() || step.Source != target || step.Before != target || step.After != result.Expression() || !step.Path.EqualsTo(engine.OccurrencePath{1}) || !proof.Premises()[0].EqualsTo(attempt.Premise()) {
+			if !hasProof || proof.Summary().Source() != target || proof.InputDomain() != attempt.Input() || step.Source != target || step.Before != target || step.After != result.Expression() || !step.Path.EqualsTo(engine.OccurrencePath{1}) || !proof.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 				t.Fatal("proof lost source/domain/dependency association")
 			}
 			// Independent execution is only an oracle: the optimization provider's
@@ -123,7 +124,6 @@ func TestProveLiteralAbsenceAndAssociation(t *testing.T) {
 			t.Fatal("invalid association did not fail", err)
 		}
 	}
-
 }
 
 func TestProveLiteralPreservesNullableTypeAndKnownNull(t *testing.T) {
@@ -146,7 +146,9 @@ func TestProveLiteralPreservesNullableTypeAndKnownNull(t *testing.T) {
 			want = foundation.Null
 		}
 		set := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, entries))
-		summary := must(facts.NewPredicateSummary(x, set, foundation.Some(nullTruth), guard))
+		trueInputs := must(input_value_set.NewInputValueSet(x.Type(), set, nullTruth == foundation.True))
+		nullInputs := must(input_value_set.NewInputValueSet(x.Type(), must(set.Difference(set)), nullTruth == foundation.Null))
+		summary := must(facts.NewPredicateSummary(x, trueInputs, nullInputs, guard))
 		attempt := requireAttempt(t, rule, source, engine.GuardCandidate{Path: engine.OccurrencePath{0}, Expression: guard, Summary: summary})
 		result, present := must(attempt.ProveLiteral(target, engine.RewriteContext{Attempt: attempt, Path: engine.OccurrencePath{1}})).Get()
 		if !present || result.Expression().Type() != target.Type() || !result.Expression().EqualsTo(must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), want))) {

@@ -79,6 +79,10 @@ func (s *EquatableValueSet) Difference(other value_set.ValueSet) (value_set.Valu
 	}
 	switch right := other.(type) {
 	case *EquatableValueSet:
+		if s == right {
+			// Preserve the factory and ordering without constructing a difference buffer.
+			return &EquatableValueSet{factory: s.factory, typ: s.typ, elements: valueArray{ordered: s.elements.ordered}, isInclusion: true}, nil
+		}
 		// A \ B = A intersect complement(B); the temporary view is immutable.
 		complement := &EquatableValueSet{factory: s.factory, typ: right.typ, elements: right.elements, isInclusion: !right.isInclusion}
 		return intersectEquatable(s, complement), nil
@@ -97,6 +101,27 @@ func (s *EquatableValueSet) Difference(other value_set.ValueSet) (value_set.Valu
 }
 
 func (s *EquatableValueSet) IsSubsetOf(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: difference", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		shared := s.elements.intersectionSize(right.elements)
+		switch {
+		case s.isInclusion && right.isInclusion:
+			return shared == len(s.elements.values), nil
+		case s.isInclusion:
+			return shared == 0, nil
+		case !right.isInclusion:
+			return shared == len(right.elements.values), nil
+		default:
+			// U\A is contained in B exactly when A union B covers U.
+			count := uint64(len(s.elements.values)) + uint64(len(right.elements.values)) - uint64(shared)
+			return coversUniverse(s.typ, count)
+		}
+	}
+	// Keep mixed-representation dispatch and its factory/error behavior.
 	difference, err := s.Difference(other)
 	if err != nil {
 		return false, err
@@ -105,6 +130,27 @@ func (s *EquatableValueSet) IsSubsetOf(other value_set.ValueSet) (bool, error) {
 }
 
 func (s *EquatableValueSet) IsDisjointFrom(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: intersect", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		shared := s.elements.intersectionSize(right.elements)
+		switch {
+		case s.isInclusion && right.isInclusion:
+			return shared == 0, nil
+		case s.isInclusion:
+			return shared == len(s.elements.values), nil
+		case right.isInclusion:
+			return shared == len(right.elements.values), nil
+		default:
+			// Two exclusions are disjoint exactly when their union covers the universe.
+			count := uint64(len(s.elements.values)) + uint64(len(right.elements.values)) - uint64(shared)
+			return coversUniverse(s.typ, count)
+		}
+	}
+	// Retain mixed-representation dispatch and its provider/error behavior.
 	intersection, err := s.Intersect(other)
 	if err != nil {
 		return false, err
@@ -113,6 +159,23 @@ func (s *EquatableValueSet) IsDisjointFrom(other value_set.ValueSet) (bool, erro
 }
 
 func (s *EquatableValueSet) EqualsTo(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: difference", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		if s.isInclusion == right.isInclusion {
+			return len(s.elements.values) == len(right.elements.values) &&
+				s.elements.intersectionSize(right.elements) == len(s.elements.values), nil
+		}
+		// Opposite polarities are equal when their entries partition the universe.
+		if s.elements.intersectionSize(right.elements) != 0 {
+			return false, nil
+		}
+		return coversUniverse(s.typ, uint64(len(s.elements.values))+uint64(len(right.elements.values)))
+	}
+	// Keep both directed checks for mixed representations.
 	leftDifference, err := s.Difference(other)
 	if err != nil {
 		return false, err
@@ -128,8 +191,8 @@ func (s *EquatableValueSet) EqualsTo(other value_set.ValueSet) (bool, error) {
 	return rightDifference.IsEmpty()
 }
 
-// Inputs are constructed, normalized, compatible sets. All results own their
-// slices and share immutable Values. No constructor pass or universe enumeration
+// Inputs are constructed, normalized, compatible sets. Results may share
+// immutable entry slices and Values. No constructor pass or universe enumeration
 // is needed: finite helper operations preserve uniqueness and normalization.
 func unionEquatable(a, b *EquatableValueSet) *EquatableValueSet {
 	result := &EquatableValueSet{factory: a.factory, typ: a.typ}

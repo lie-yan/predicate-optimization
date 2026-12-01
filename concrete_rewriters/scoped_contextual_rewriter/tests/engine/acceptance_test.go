@@ -44,7 +44,7 @@ func TestAcceptCompleteEvidenceChain(t *testing.T) {
 		t.Fatal("accepted result did not improve the whole region")
 	}
 	proof, _ := result.Steps()[0].Conclusion.Get()
-	if len(proof.Premises()) != 1 || !proof.Premises()[0].EqualsTo(a.Premise()) {
+	if len(proof.Assumptions()) != 1 || !proof.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("disappeared target lost its dependency")
 	}
 	if provider.queries != queries || provider.lookups != lookups || expressions.PrettyPrint(a.Source()) != before {
@@ -137,7 +137,7 @@ func TestAcceptRejectsNullableGuardAndIncompleteVisit(t *testing.T) {
 	summary, _ := must(rule.Extractor().Extract(guard)).Summary().Get()
 	// Bypass selection to exercise acceptance's two-valued-guard boundary.
 	a := requireAttempt(t, rule, source, engine.GuardCandidate{Path: engine.OccurrencePath{0}, Expression: guard, Summary: summary})
-	got, err := a.Accept(must(a.Visit(a.Source(), engine.RewriteContext{Attempt: a})))
+	got, err := a.Accept(engine.NewRewriteResult(a.Source(), nil))
 	if _, present := got.Get(); present || !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("nullable guard accepted", err)
 	}

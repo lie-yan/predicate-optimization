@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	"github.com/lie-yan/predicate-optimization/concrete_rewriters/scoped_contextual_rewriter/internal/engine"
 
@@ -45,22 +46,22 @@ func TestNewAttemptRestrictsDeclaredUniverse(t *testing.T) {
 			if attempt.Rule() != rule || attempt.Source() != source || attempt.Guard().Expression != predicate || attempt.Guard().Summary != guard.Summary {
 				t.Fatal("attempt lost shared immutable inputs")
 			}
-			if attempt.Input().Operand() != x || attempt.Input().Operand().Type() != typ || attempt.Input().NullPossible() {
+			if attempt.Input().Operand() != x || attempt.Input().Operand().Type() != typ || attempt.Input().InputSet().IncludesNull() {
 				t.Fatal("declared operand Type or null possibility changed")
 			}
-			if !must(attempt.Input().PossibleValues().EqualsTo(guard.Summary.TrueSet())) {
+			if !must(attempt.Input().InputSet().NonNullValues().EqualsTo(guard.Summary.TrueSet().NonNullValues())) {
 				t.Fatal("restriction differs from guard true set")
 			}
-			if !must(attempt.Input().PossibleValues().Contains(guardInteger(1).Value())) || must(attempt.Input().PossibleValues().Contains(guardInteger(20).Value())) {
+			if !must(attempt.Input().InputSet().NonNullValues().Contains(guardInteger(1).Value())) || must(attempt.Input().InputSet().NonNullValues().Contains(guardInteger(20).Value())) {
 				t.Fatal("wrong restricted values")
 			}
-			premises := attempt.Input().Premises()
-			if len(premises) != 1 || !premises[0].EqualsTo(attempt.Premise()) || attempt.Premise().Expression() != predicate || !attempt.Scope().EqualsTo(attempt.Input().Scope()) || !attempt.Scope().EqualsTo(attempt.Premise().Scope()) {
+			premises := attempt.Input().Assumptions()
+			if len(premises) != 1 || !premises[0].Premise().EqualsTo(attempt.Premise()) || premises[0].Outcome() != foundation.True || attempt.Premise().Expression() != predicate || !attempt.Scope().EqualsTo(attempt.Input().Scope()) || !attempt.Scope().EqualsTo(attempt.Premise().Scope()) {
 				t.Fatal("restriction must depend on exactly its own guard occurrence")
 			}
-			conclusion, _ := must(scoped_reasoning.ProveTruth(guard.Summary, attempt.Input())).Get()
+			conclusion, _ := must(scoped_reasoning.ProveUniformTruth(guard.Summary, attempt.Input())).Get()
 			truth, present := conclusion.Truth().Get()
-			if !present || truth != foundation.True || len(conclusion.Premises()) != 1 || !conclusion.Premises()[0].EqualsTo(attempt.Premise()) {
+			if !present || truth != foundation.True || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 				t.Fatal("guard truth did not retain its dependency")
 			}
 			if context.queries != 0 || context.lookups != 0 || expressions.PrettyPrint(source) != before {
@@ -116,9 +117,9 @@ func TestNewAttemptOwnsIdentitiesAndPaths(t *testing.T) {
 	if !b.Guard().Path.EqualsTo(engine.OccurrencePath{0}) {
 		t.Fatal("paths alias across attempts")
 	}
-	premises := b.Input().Premises()
-	premises[0] = c.Premise()
-	if !b.Input().Premises()[0].EqualsTo(b.Premise()) {
+	premises := b.Input().Assumptions()
+	premises[0] = c.Input().Assumptions()[0]
+	if !b.Input().Assumptions()[0].Premise().EqualsTo(b.Premise()) {
 		t.Fatal("premise slice aliases domain")
 	}
 	root := engine.RewriteContext{Attempt: b}
@@ -144,7 +145,9 @@ func TestNewAttemptTracksNullableUniverseSeparately(t *testing.T) {
 	for _, nullTruth := range []foundation.TruthValue{foundation.False, foundation.True} {
 		predicate := must(expressions.NewOpaqueExpression(must(ids.NewOpaqueID("fixture", "two-valued")), boolean, "two-valued nullable-operand fixture"))
 		source := guardLogical(foundation.And, predicate, predicate)
-		summary := must(facts.NewPredicateSummary(x, universe, foundation.Some(nullTruth), predicate))
+		trueInputs := must(input_value_set.NewInputValueSet(x.Type(), universe, nullTruth == foundation.True))
+		nullInputs := must(input_value_set.NewInputValueSet(x.Type(), must((universe).Difference(universe)), nullTruth == foundation.Null))
+		summary := must(facts.NewPredicateSummary(x, trueInputs, nullInputs, predicate))
 		guard := engine.GuardCandidate{Path: engine.OccurrencePath{0}, Expression: predicate, Summary: summary}
 		got, present := must(rule.NewAttempt(source, guard)).Get()
 		if nullTruth == foundation.True {
@@ -153,7 +156,7 @@ func TestNewAttemptTracksNullableUniverseSeparately(t *testing.T) {
 			}
 			continue
 		}
-		if !present || got.Input().NullPossible() || got.Input().Operand() != x || got.Input().Operand().Type() != typ || !must(got.Input().PossibleValues().IsUniversal()) {
+		if !present || got.Input().InputSet().IncludesNull() || got.Input().Operand() != x || got.Input().Operand().Type() != typ || !must(got.Input().InputSet().NonNullValues().IsUniversal()) {
 			t.Fatal("null-only narrowing lost full operand Type or non-null universe")
 		}
 	}

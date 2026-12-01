@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/internal/function_admission"
 	"github.com/lie-yan/predicate-optimization/internal/assertions"
 
@@ -19,6 +20,9 @@ import (
 	"github.com/lie-yan/predicate-optimization/types"
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
+
+// This diagnostic has no per-occurrence state; reuse its message and error chain.
+var errUnsupportedPredicateForm = fmt.Errorf("%w: predicate form is not supported", value_set.ErrUnsupported)
 
 // ScalarExtractor derives exact single-reference summaries under the fixed
 // scalar semantics. The caller supplies the same equality context used for IN
@@ -62,7 +66,7 @@ func (e *ScalarExtractor) Extract(predicate expressions.Expression) (AnalysisRes
 	case *expressions.LogicalExpression:
 		summary, err = e.extractLogical(node)
 	default:
-		err = fmt.Errorf("%w: predicate form is not supported", value_set.ErrUnsupported)
+		err = errUnsupportedPredicateForm
 	}
 	if err != nil {
 		// A contract/handle failure must not become a benign unsupported result,
@@ -198,14 +202,20 @@ func equalityEntriesInPlace(candidates []valueinterfaces.Value) []valueinterface
 	return entries
 }
 
-// comparisonSummary combines an exact non-null true set with the null outcome
-// of an admitted null-propagating comparison or nonempty IN predicate.
-// Nullable operands yield Null on null input; non-nullable operands have no
-// null-input case. The original source expression and result Type are preserved.
+// comparisonSummary builds parallel outcomes for admitted null-propagating atoms.
+// Non-null inputs never yield NULL; nullable operand NULL inputs always do.
 func comparisonSummary(operand *expressions.ReferenceExpression, set value_set.ValueSet, source expressions.Expression) (*facts.PredicateSummary, error) {
-	nullTruth := foundation.Optional[foundation.TruthValue]{}
-	if operand.Type().Nullability() == foundation.MayNull {
-		nullTruth = foundation.Some(foundation.Null)
+	empty, err := set.Difference(set)
+	if err != nil {
+		return nil, err
 	}
-	return facts.NewPredicateSummary(operand, set, nullTruth, source)
+	trueSet, err := input_value_set.NewInputValueSet(operand.Type(), set, false)
+	if err != nil {
+		return nil, err
+	}
+	nullSet, err := input_value_set.NewInputValueSet(operand.Type(), empty, operand.Type().Nullability() == foundation.MayNull)
+	if err != nil {
+		return nil, err
+	}
+	return facts.NewPredicateSummary(operand, trueSet, nullSet, source)
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	testbedvalues "github.com/lie-yan/predicate-optimization/testbed/values"
 
 	"github.com/lie-yan/predicate-optimization/concrete_rewriters/internal/boolean_cleanup"
@@ -27,7 +28,7 @@ func stepFixture(t *testing.T) (*engine.RewriteAttempt, *expressions.CallExpress
 	attempt := requireAttempt(t, rule, source, must(rule.SelectGuards(source))[0])
 	analysis := must(rule.Extractor().Extract(target))
 	summary, _ := analysis.Summary().Get()
-	proof, present := must(scoped_reasoning.ProveTruth(summary, attempt.Input())).Get()
+	proof, present := must(scoped_reasoning.ProveUniformTruth(summary, attempt.Input())).Get()
 	if !present {
 		t.Fatal("expected uniform false proof")
 	}
@@ -40,10 +41,10 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	context := engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}
 	substitution := must(a.NewStep(context, target, target, falseLiteral, foundation.Some(proof)))
 	context.Path[0] = 99
-	if !substitution.Path.EqualsTo(engine.OccurrencePath{1, 0}) || substitution.Source != target || substitution.Before != target || substitution.After != falseLiteral {
+	if substitution.Kind != engine.UniformTruthSubstitution || !substitution.Path.EqualsTo(engine.OccurrencePath{1, 0}) || substitution.Source != target || substitution.Before != target || substitution.After != falseLiteral {
 		t.Fatal("step lost association or retained caller path")
 	}
-	if p, present := substitution.Conclusion.Get(); !present || !p.Premises()[0].EqualsTo(a.Premise()) {
+	if p, present := substitution.Conclusion.Get(); !present || !p.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("step lost guard dependency")
 	}
 
@@ -52,7 +53,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	trueLiteral := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, original.Type().(*types.BoolType), foundation.True))
 	// Simulate the future fixed NOT cleanup, whose identity is NOT False = True.
 	cleanup := must(a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1}}, original, rebuilt, trueLiteral, foundation.Optional[scoped_reasoning.ScopedConclusion]{}))
-	if cleanup.Source == cleanup.Before || cleanup.Source != original || cleanup.Before != rebuilt {
+	if cleanup.Kind != engine.UnconditionalCleanup || cleanup.Source == cleanup.Before || cleanup.Source != original || cleanup.Before != rebuilt {
 		t.Fatal("original source confused with rebuilt before")
 	}
 	if _, present := cleanup.Conclusion.Get(); present {
@@ -62,7 +63,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	if len(result.Steps()) != 2 {
 		t.Fatal("cleanup lost earlier substitution evidence")
 	}
-	if p, _ := result.Steps()[0].Conclusion.Get(); !p.Premises()[0].EqualsTo(a.Premise()) {
+	if p, _ := result.Steps()[0].Conclusion.Get(); !p.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("disappearing target syntax lost premise")
 	}
 }
@@ -73,7 +74,7 @@ func TestRewriteStepRejectsBadAssociations(t *testing.T) {
 	// Construct a distinct equal call; structural equality cannot replace source association.
 	equalTarget := must(expressions.NewCallExpression(target.Context(), target.Handle(), target.Arguments()))
 	otherAttempt := requireAttempt(t, a.Rule(), a.Source(), a.Guard())
-	foreignProof, _ := must(scoped_reasoning.ProveTruth(proof.Summary(), otherAttempt.Input())).Get()
+	foreignProof, _ := must(scoped_reasoning.ProveUniformTruth(proof.Summary(), otherAttempt.Input())).Get()
 	for _, tc := range []struct {
 		name                  string
 		context               engine.RewriteContext
@@ -98,12 +99,12 @@ func TestRewriteStepRejectsBadAssociations(t *testing.T) {
 	}
 	// An equal but distinct summary source cannot certify this source occurrence.
 	summary, _ := must(a.Rule().Extractor().Extract(equalTarget)).Summary().Get()
-	staleProof, _ := must(scoped_reasoning.ProveTruth(summary, a.Input())).Get()
+	staleProof, _ := must(scoped_reasoning.ProveUniformTruth(summary, a.Input())).Get()
 	if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}, target, target, replacement, foundation.Some(staleProof)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("stale proof accepted", err)
 	}
 	// A restriction is not a KnownTruth substitution, even under the same scope.
-	restriction := must(scoped_reasoning.RestrictToTrue(a.Guard().Summary, a.Input(), a.Premise()))
+	restriction := must(scoped_reasoning.RestrictToOutcome(a.Guard().Summary, a.Input(), a.Premise(), foundation.True))
 	if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}, target, target, replacement, foundation.Some(restriction)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("non-truth conclusion accepted", err)
 	}
@@ -133,8 +134,8 @@ func TestRewriteStepRejectsForeignPremise(t *testing.T) {
 	a, target, proof := stepFixture(t)
 	// Same scope and values, but a different retained occurrence cannot justify this attempt.
 	premise := must(a.Scope().RegisterPremise(a.Guard().Expression))
-	input := must(scoped_reasoning.NewInputDomain(a.Scope(), a.Input().Operand(), a.Input().PossibleValues(), a.Input().NullPossible(), []*scoped_reasoning.Premise{premise}))
-	conclusion, _ := must(scoped_reasoning.ProveTruth(proof.Summary(), input)).Get()
+	input := must(scoped_reasoning.NewInputDomain(a.Scope(), a.Input().Operand(), must(input_value_set.NewInputValueSet(a.Input().Operand().Type(), a.Input().InputSet().NonNullValues(), a.Input().InputSet().IncludesNull())), []*scoped_reasoning.Premise{premise}))
+	conclusion, _ := must(scoped_reasoning.ProveUniformTruth(proof.Summary(), input)).Get()
 	replacement := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), foundation.False))
 	context := engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}
 	if _, err := a.NewStep(context, target, target, replacement, foundation.Some(conclusion)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
@@ -158,5 +159,38 @@ func TestRewriteStepProtectsGuardAndCleanupShape(t *testing.T) {
 	changedForm := guardLogical(foundation.Or, target, target)
 	if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1}}, source, changedForm, target, absent); !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("changed logical form before cleanup accepted", err)
+	}
+}
+
+func TestRewriteStepRejectsAlternativeOutcomeDomain(t *testing.T) {
+	a, target, proof := stepFixture(t)
+	replacement := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), foundation.False))
+	for _, outcome := range []foundation.TruthValue{foundation.False, foundation.Null} {
+		// Even identical possible inputs and occurrence identity cannot substitute
+		// for the attempt's guard-True domain and labeled dependency.
+		assumption := must(scoped_reasoning.NewOutcomeAssumption(a.Premise(), outcome))
+		alternative := must(scoped_reasoning.NewInputDomainWithAssumptions(a.Scope(), a.Input().Operand(), a.Input().InputSet(), []*scoped_reasoning.OutcomeAssumption{assumption}))
+		otherProof, present := must(scoped_reasoning.ProveUniformTruth(proof.Summary(), alternative)).Get()
+		if !present || otherProof.Assumptions()[0].Outcome() != outcome {
+			t.Fatal("alternative proof lost its label")
+		}
+		if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}, target, target, replacement, foundation.Some(otherProof)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
+			t.Fatal("alternative branch proof accepted", err)
+		}
+	}
+}
+
+func TestRewriteStepRejectsNonFalseEvidence(t *testing.T) {
+	a, _, _ := stepFixture(t)
+	path := engine.OccurrencePath{1}
+	target := must(path.Resolve(a.Source()))
+	summary, _ := must(a.Rule().Extractor().Extract(target)).Summary().Get()
+	proof, present := must(scoped_reasoning.ProveNonFalse(summary, a.Input())).Get()
+	if !present || proof.Kind() != scoped_reasoning.KnownNonFalse {
+		t.Fatal("expected non-False evidence for NOT(x = 3)")
+	}
+	replacement := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), foundation.True))
+	if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: path}, target, target, replacement, foundation.Some(proof)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
+		t.Fatal("non-False evidence authorized a literal replacement", err)
 	}
 }

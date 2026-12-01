@@ -130,6 +130,11 @@ func (s *SortedRangeSet) Difference(other value_set.ValueSet) (value_set.ValueSe
 	if !s.typ.EqualsTo(other.Type()) {
 		return nil, fmt.Errorf("%w: difference", value_set.ErrIncompatibleTypes)
 	}
+	// Self-difference is empty, including NaN. Avoid constructing complement
+	// boundaries (and invoking the factory) when no value construction is needed.
+	if other == s {
+		return &SortedRangeSet{factory: s.factory, typ: s.typ}, nil
+	}
 	if finite, ok := other.(value_set.FiniteValueSet); ok {
 		if finite.IsInclusion() {
 			result, err := s.WithoutPoints(finite.Values())

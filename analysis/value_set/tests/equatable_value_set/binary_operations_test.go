@@ -118,3 +118,94 @@ func TestBinaryOperationErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDisjointExclusionsCoverFiniteUniverse(t *testing.T) {
+	typ := testutil.Must(types.NewIntType(types.Int8, foundation.NonNull))
+	values := make([]valueinterfaces.Value, 256)
+	for i := range values {
+		values[i] = testutil.Must(testbedvalues.NewInteger(typ, int64(i)-128))
+	}
+	left := testutil.Must(equatable.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, typ, values[:128]))
+	for _, tc := range []struct {
+		start int
+		want  bool
+	}{{127, true}, {128, true}, {129, false}} {
+		right := testutil.Must(equatable.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, typ, values[tc.start:]))
+		if testutil.Must(left.IsDisjointFrom(right)) != tc.want || testutil.Must(right.IsDisjointFrom(left)) != tc.want {
+			t.Fatal("exclusion union coverage changed", tc.start)
+		}
+	}
+}
+
+func TestFiniteQueriesFloatIdentityAndSelfDifference(t *testing.T) {
+	for _, width := range []types.FloatWidth{types.Float32, types.Float64} {
+		typ := testutil.Must(types.NewFloatType(width, foundation.NonNull))
+		values := []valueinterfaces.Value{}
+		for _, n := range []float64{math.Inf(-1), math.Copysign(0, -1), math.Inf(1), math.NaN()} {
+			values = append(values, testutil.Must(testbedvalues.NewFloat(typ, n)))
+		}
+		sets := testutil.EnumerateSets(typ, values, []int{0, 1, 2, 3})
+		for _, a := range sets {
+			empty := testutil.Must(a.Set.Difference(a.Set))
+			if !testutil.Must(empty.IsEmpty()) || !empty.Type().EqualsTo(a.Set.Type()) {
+				t.Fatal("self-difference changed universe or retained inputs")
+			}
+			// Exercising subsequent ordered algebra catches lost empty-array ordering.
+			if !testutil.Must(testutil.Must(empty.Union(a.Set)).EqualsTo(a.Set)) {
+				t.Fatal("self-difference lost ordering")
+			}
+			for _, b := range sets {
+				want, subset, equal := true, true, true
+				// The finite list plus an unlisted value represents every membership class.
+				probes := append(append([]valueinterfaces.Value{}, values...), testutil.Must(testbedvalues.NewFloat(typ, 1)))
+				for _, v := range probes {
+					av, bv := testutil.Must(a.Set.Contains(v)), testutil.Must(b.Set.Contains(v))
+					want = want && (!av || !bv)
+					subset = subset && (!av || bv)
+					equal = equal && av == bv
+				}
+				if testutil.Must(a.Set.IsDisjointFrom(b.Set)) != want || testutil.Must(a.Set.IsSubsetOf(b.Set)) != subset || testutil.Must(a.Set.EqualsTo(b.Set)) != equal {
+					t.Fatal("query changed NaN, infinity or signed-zero membership")
+				}
+			}
+		}
+	}
+}
+
+func TestFiniteQueriesUniversePartitions(t *testing.T) {
+	integer := testutil.Must(types.NewIntType(types.Int8, foundation.NonNull))
+	limit := uint64(1)
+	text := testutil.Must(types.NewVarCharType(&limit, foundation.NonNull))
+	for _, typ := range []types.Type{integer, text} {
+		var universe []valueinterfaces.Value
+		if typ == text {
+			universe = append(universe, testutil.Must(testbedvalues.NewVarChar(text, "")))
+		}
+		for i := 0; i < 256; i++ {
+			if typ == integer {
+				universe = append(universe, testutil.Must(testbedvalues.NewInteger(integer, int64(i)-128)))
+			} else {
+				universe = append(universe, testutil.Must(testbedvalues.NewVarChar(text, string([]byte{byte(i)}))))
+			}
+		}
+		split := len(universe) / 2
+		var sets []value_set.ValueSet
+		for _, entries := range [][]valueinterfaces.Value{nil, universe, universe[:split], universe[split:], universe[split-1:], universe[split+1:]} {
+			included := testutil.Must(equatable.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, entries))
+			sets = append(sets, included, testutil.Must(included.Complement()))
+		}
+		for _, a := range sets {
+			for _, b := range sets {
+				subset, equal := true, true
+				for _, v := range universe {
+					av, bv := testutil.Must(a.Contains(v)), testutil.Must(b.Contains(v))
+					subset = subset && (!av || bv)
+					equal = equal && av == bv
+				}
+				if testutil.Must(a.IsSubsetOf(b)) != subset || testutil.Must(a.EqualsTo(b)) != equal {
+					t.Fatal("query changed universe partition semantics", typ, a, b)
+				}
+			}
+		}
+	}
+}

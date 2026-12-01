@@ -276,3 +276,20 @@ func TestTouchstoneNullableArticleRemainsEquivalent(t *testing.T) {
 		}
 	}
 }
+
+func TestTouchstoneNullableRedundantGuardComposition(t *testing.T) {
+	f := must(fixture.NewTouchstone(foundation.MayNull, foundation.MayNull))
+	guard := f.Input.ChildAt(0)
+	source := logical(foundation.And, f.Input, guard)
+	contextual := rewriter.NewExpressionTreeRewriter[struct{}](scoped_contextual_rewriter.NewScopedContextualRewriter(testbedvalues.ValueFactory{}, f.Context))
+	cleanup := rewriter.NewExpressionTreeRewriter[struct{}](boolean_cleanup_rewriter.NewBooleanCleanupRewriter(testbedvalues.ValueFactory{}, f.Context))
+	intermediate := must(contextual.Rewrite(source, struct{}{}))
+	cleaned := must(cleanup.Rewrite(intermediate, struct{}{}))
+	if intermediate.ChildAt(0) != f.Input || !intermediate.ChildAt(1).EqualsTo(booleanLiteral(foundation.True, foundation.MayNull)) || !cleaned.EqualsTo(f.Input) {
+		t.Fatal("nullable duplicate guard did not reduce independently of unsafe touchstone conjuncts")
+	}
+	if !must(contextual.Rewrite(cleaned, struct{}{})).EqualsTo(cleaned) {
+		t.Fatal("later pass crossed the nullable touchstone boundary")
+	}
+	assertTouchstoneRows(t, f, []expressions.Expression{source, intermediate, cleaned}, touchstoneRows(true))
+}

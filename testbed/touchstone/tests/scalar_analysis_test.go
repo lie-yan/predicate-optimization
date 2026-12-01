@@ -78,7 +78,7 @@ func touchstoneGuardDomain(t *testing.T, f *fixture.Touchstone, guard expression
 	all := touchstoneMust(finite.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, article.Type(), nil))
 	base := touchstoneMust(scoped_reasoning.NewInputDomain(scope, article, touchstoneMust(input_value_set.NewInputValueSet(article.Type(), all, article.Type().Nullability() == foundation.MayNull)), nil))
 	premise := touchstoneMust(scope.RegisterPremise(guard))
-	conclusion := touchstoneMust(scoped_reasoning.RestrictToTrue(touchstoneSummary(t, f, guard), base, premise))
+	conclusion := touchstoneMust(scoped_reasoning.RestrictToOutcome(touchstoneSummary(t, f, guard), base, premise, foundation.True))
 	if conclusion.Kind() != scoped_reasoning.RestrictedDomain {
 		t.Fatal("guard restriction missing")
 	}
@@ -101,7 +101,7 @@ func touchstoneGuardDomain(t *testing.T, f *fixture.Touchstone, guard expression
 
 func checkTouchstoneScalarProof(t *testing.T, summary *facts.PredicateSummary, input *scoped_reasoning.InputDomain, premise *scoped_reasoning.Premise, want foundation.TruthValue) {
 	t.Helper()
-	conclusion, present := touchstoneMust(scoped_reasoning.ProveTruth(summary, input)).Get()
+	conclusion, present := touchstoneMust(scoped_reasoning.ProveUniformTruth(summary, input)).Get()
 	if !present || conclusion.Kind() != scoped_reasoning.KnownTruth {
 		t.Fatal("expected uniform conditional truth")
 	}
@@ -116,7 +116,7 @@ func checkTouchstoneScalarProof(t *testing.T, summary *facts.PredicateSummary, i
 	if len(dependencies) != 1 || dependencies[0].Premise() != premise || dependencies[0].Outcome() != foundation.True {
 		t.Fatal("proof did not retain the outer guard")
 	}
-	// ProveTruth preserves the assumption; its result never discharges that premise.
+	// ProveUniformTruth preserves the assumption; its result never discharges that premise.
 	dependencies[0] = nil
 	if conclusion.Assumptions()[0].Premise() != premise {
 		t.Fatal("proof dependencies escaped mutably")
@@ -135,7 +135,7 @@ func TestTouchstoneScalarProofs(t *testing.T) {
 			if _, present := summary.NullTruth().Get(); present {
 				t.Fatal("non-null article acquired null-input outcome")
 			}
-			if _, present := touchstoneMust(scoped_reasoning.ProveTruth(summary, base)).Get(); present {
+			if _, present := touchstoneMust(scoped_reasoning.ProveUniformTruth(summary, base)).Get(); present {
 				t.Fatal("conditional scalar fact became global")
 			}
 			// Check the concrete set relation as well as the public scoped query.
@@ -189,10 +189,10 @@ func TestTouchstoneNullableScalarProofsDoNotAuthorizeReplacement(t *testing.T) {
 			// All five proofs still hold on rows where the retained guard is true.
 			checkTouchstoneScalarProof(t, summary, domain, premise, target.want)
 			// They stop being uniform when NULL article values are also possible.
-			if _, present := touchstoneMust(scoped_reasoning.ProveTruth(summary, withNull)).Get(); present {
+			if _, present := touchstoneMust(scoped_reasoning.ProveUniformTruth(summary, withNull)).Get(); present {
 				t.Fatal("guarded truth was generalized to NULL input")
 			}
-			proof, present := touchstoneMust(scoped_reasoning.ProveTruth(summary, nullOnly)).Get()
+			proof, present := touchstoneMust(scoped_reasoning.ProveUniformTruth(summary, nullOnly)).Get()
 			if !present || proof.Kind() != scoped_reasoning.KnownTruth {
 				t.Fatal("null-only outcome missing")
 			}

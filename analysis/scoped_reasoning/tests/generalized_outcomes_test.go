@@ -75,7 +75,10 @@ func TestGeneralizedInputSetsAcrossQueriesAndReconstruction(t *testing.T) {
 					if mask&4 != 0 {
 						inputs = append(inputs, must(testbedvalues.NewNull(typ)))
 					}
-					domain := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), values, mask&4 != 0)), nil))
+					// Retain a sound inherited False label distinct from the analyzed predicate.
+					dependency := must(scope.RegisterPremise(literal(must(testbedvalues.NewBool(must(types.NewBoolType(foundation.NonNull)), false)))))
+					assumption := must(scoped_reasoning.NewOutcomeAssumption(dependency, foundation.False))
+					domain := must(scoped_reasoning.NewInputDomainWithAssumptions(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), values, mask&4 != 0)), []*scoped_reasoning.OutcomeAssumption{assumption}))
 					checkQueries(t, context, summary, domain, premise, inputs)
 					checkOutcomeRestrictions(t, context, summary, domain, premise, inputs)
 				}

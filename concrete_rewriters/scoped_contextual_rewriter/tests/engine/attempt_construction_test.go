@@ -59,7 +59,7 @@ func TestNewAttemptRestrictsDeclaredUniverse(t *testing.T) {
 			if len(premises) != 1 || !premises[0].Premise().EqualsTo(attempt.Premise()) || premises[0].Outcome() != foundation.True || attempt.Premise().Expression() != predicate || !attempt.Scope().EqualsTo(attempt.Input().Scope()) || !attempt.Scope().EqualsTo(attempt.Premise().Scope()) {
 				t.Fatal("restriction must depend on exactly its own guard occurrence")
 			}
-			conclusion, _ := must(scoped_reasoning.ProveTruth(guard.Summary, attempt.Input())).Get()
+			conclusion, _ := must(scoped_reasoning.ProveUniformTruth(guard.Summary, attempt.Input())).Get()
 			truth, present := conclusion.Truth().Get()
 			if !present || truth != foundation.True || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 				t.Fatal("guard truth did not retain its dependency")

@@ -138,7 +138,7 @@ Restricted InputDomain:
     Premises       = [P: guard occurrence at [0] is true]
 ```
 
-The non-null universe is an empty-exclusion `EquatableValueSet`. Null possibility is represented separately, so the reference's declared Type remains unchanged. `RestrictToTrue` intersects the universe with the guard's true set, handles the null-input outcome and attaches the guard premise.
+The non-null universe is an empty-exclusion `EquatableValueSet`. Null possibility is represented separately, so the reference's declared Type remains unchanged. `RestrictToOutcome(..., foundation.True)` intersects the universe with the guard's true set, handles the null-input outcome and attaches the guard premise.
 
 ```mermaid
 flowchart BT
@@ -204,13 +204,13 @@ An absent conclusion is reserved for fixed logical cleanup. The constructor chec
 
 ## Proving a constant at one occurrence
 
-`RewriteAttempt.ProveLiteral` now implements the local substitution step. Given the original target `x == 3` under the guard `x IN [1, 2]`, it keeps the target's exact global true set `{3}`, then asks `ProveTruth` about the attempt's possible inputs `{1, 2}`. Their disjointness establishes False in that scope. It does not turn the restricted input domain into a new global predicate summary.
+`RewriteAttempt.ProveLiteral` now implements the local substitution step. Given the original target `x == 3` under the guard `x IN [1, 2]`, it keeps the target's exact global true set `{3}`, then asks `ProveUniformTruth` about the attempt's possible inputs `{1, 2}`. Their disjointness establishes False in that scope. It does not turn the restricted input domain into a new global predicate summary.
 
 ```mermaid
 flowchart LR
     TARGET["<b>Original occurrence</b><br/>Validate owner and source path"]
     EXTRACT["<b>Extract</b><br/>Exact Boolean summary of the target"]
-    PROVE["<b>ProveTruth</b><br/>Same operand under attempt inputs"]
+    PROVE["<b>ProveUniformTruth</b><br/>Same operand under attempt inputs"]
     OMIT["<b>CanOmit</b><br/>May the original computation disappear?"]
     RESULT["<b>Tentative result</b><br/>Typed literal and one checked proof step"]
     TARGET -->|outside protected paths| EXTRACT

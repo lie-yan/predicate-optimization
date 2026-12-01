@@ -13,13 +13,15 @@ const (
 	KnownTruth ConclusionKind = iota + 1
 	RestrictedDomain
 	Unreachable
+	// KnownNonFalse proves a nonempty domain contains only True/NULL outcomes.
+	KnownNonFalse
 )
 
 // ScopedConclusion is immutable evidence relative to an input domain and its
 // outcome assumptions. It is not authorization to replace a predicate globally. Obtain it
-// through ProveTruth or a restriction query; the zero value is invalid.
+// through a proof or restriction query; the zero value is invalid.
 type ScopedConclusion struct {
-	// kind distinguishes uniform truth, a conditional restriction and unreachable inputs.
+	// kind distinguishes uniform truth, non-False evidence, restriction and unreachability.
 	kind ConclusionKind
 	// summary retains the exact predicate being analyzed.
 	summary *facts.PredicateSummary

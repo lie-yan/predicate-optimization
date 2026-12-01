@@ -9,12 +9,12 @@ import (
 	"github.com/lie-yan/predicate-optimization/foundation"
 )
 
-// ProveTruth tests whether the full input region lies in one outcome region.
+// ProveUniformTruth tests whether the full input region lies in one outcome region.
 // Empty inputs yield Unreachable; uniform inputs yield KnownTruth, including NULL.
 // Absence means no uniform result was proved. Conclusions retain all input premises
 // without assuming the predicate true. Inputs must be constructed, immutable and
 // describe the same operand/full Type; association and set-operation errors propagate.
-func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation.Optional[ScopedConclusion], error) {
+func ProveUniformTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation.Optional[ScopedConclusion], error) {
 	absent := foundation.Optional[ScopedConclusion]{}
 	if err := checkOperand(summary, input); err != nil {
 		return absent, err
@@ -65,9 +65,37 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 	return foundation.Some(conclusion), nil
 }
 
-// RestrictToTrue is the True-outcome convenience wrapper for RestrictToOutcome.
-func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, condition *Premise) (ScopedConclusion, error) {
-	return RestrictToOutcome(summary, input, condition, foundation.True)
+// ProveNonFalse proves D is contained in T union N, equivalently D intersect F is empty.
+// Empty inputs yield Unreachable; nonempty success yields KnownNonFalse without a
+// uniform Truth payload. Absence means proof is unavailable. Conclusions retain the
+// original summary, domain and labeled assumptions. Association and set errors propagate.
+func ProveNonFalse(summary *facts.PredicateSummary, input *InputDomain) (foundation.Optional[ScopedConclusion], error) {
+	absent := foundation.Optional[ScopedConclusion]{}
+	if err := checkOperand(summary, input); err != nil {
+		return absent, err
+	}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.Assumptions()}
+	empty, err := input.InputSet().IsEmpty()
+	if err != nil {
+		return absent, err
+	}
+	if empty {
+		conclusion.kind = Unreachable
+		return foundation.Some(conclusion), nil
+	}
+	notFalse, err := summary.TrueSet().Union(summary.NullSet())
+	if err != nil {
+		return absent, err
+	}
+	subset, err := input.InputSet().IsSubsetOf(notFalse)
+	if err != nil {
+		return absent, err
+	}
+	if !subset {
+		return absent, nil
+	}
+	conclusion.kind = KnownNonFalse
+	return foundation.Some(conclusion), nil
 }
 
 // RestrictToOutcome intersects inputs with the exact region for the selected result.

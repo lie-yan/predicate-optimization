@@ -10,7 +10,7 @@ The package comment and exported declarations provide Go API documentation. This
 
 Construction deduplicates the same occurrence/outcome in first-occurrence order, rejects conflicting outcomes for one occurrence and rejects foreign scopes. Equal expressions registered separately remain distinct occurrences. Nil/zero assumptions assert; invalid truth labels return `ErrInvalidInput`. Even a NULL assumption on a Bool! predicate is representable: its exact NULL restriction is unreachable.
 
-`RestrictToOutcome(summary, input, condition, outcome)` selects T, N or F = U − (T ∪ N), intersects it with the full input region, and appends the labeled condition. Both reachable and unreachable conclusions retain inherited labels and the selected outcome. Errors from False-region derivation, intersection or emptiness propagate. `RestrictToTrue` delegates with True and preserves its existing query behavior.
+`RestrictToOutcome(summary, input, condition, outcome)` selects T, N or F = U − (T ∪ N), intersects it with the full input region, and appends the labeled condition. Both reachable and unreachable conclusions retain inherited labels and the selected outcome. Errors from False-region derivation, intersection or emptiness propagate.
 
 Derive alternative branches independently from the original domain:
 
@@ -21,7 +21,7 @@ nullBranch, err := scoped.RestrictToOutcome(summary, original, occurrence, found
 // Handle err before using nullBranch.
 ```
 
-Do not derive the NULL branch from the True restriction: their assumptions conflict. `ProveTruth` retains exact outcome labels and the original domain association. The contextual engine still accepts only a guard=True dependency on its own domain; nullable guard selection and whole-region rewriting are unchanged. In the True-only examples below, a dependency written as P means the explicit assumption P=True.
+Do not derive the NULL branch from the True restriction: their assumptions conflict. `ProveUniformTruth` retains exact outcome labels and the original domain association. The contextual engine still accepts only a guard=True dependency on its own domain; nullable guard selection and whole-region rewriting are unchanged. In the True-only examples below, a dependency written as P means the explicit assumption P=True.
 
 ## Concepts and relationships
 
@@ -30,7 +30,7 @@ Do not derive the NULL branch from the True restriction: their assumptions confl
 | `Scope` | Identity of one reasoning context | Separates assumptions and registers premise occurrences. |
 | `Premise` | Identity of a retained Boolean expression occurrence | Records the expression and its scope. |
 | `InputDomain` | Possible inputs under specified assumptions | Carries a full InputValueSet and premise dependencies. |
-| `ScopedConclusion` | Evidence relative to an input domain | Records uniform truth, a conditional restriction or unreachable inputs, with dependencies. |
+| `ScopedConclusion` | Evidence relative to an input domain | Records uniform truth, non-False evidence, a conditional restriction or unreachable inputs, with dependencies. |
 
 ```mermaid
 flowchart BT
@@ -80,7 +80,7 @@ flowchart BT
     R["<b>Whole-expression replacement</b><br/>Keep x &lt; 10"]
 
     P -->|caller establishes restriction| D
-    D -->|ProveTruth| Q
+    D -->|ProveUniformTruth| Q
     Q -->|future rewrite reasoning| R
 ```
 
@@ -108,6 +108,7 @@ flowchart BT
     C --> P
     C --> K
     K --> T
+    K --> NF["<b>KnownNonFalse</b><br/>True/NULL only; neither optional payload is present"]
     K --> R
     K --> U
 ```
@@ -115,7 +116,8 @@ flowchart BT
 | Kind | Meaning | `Truth()` | `RestrictedDomain()` |
 | --- | --- | --- | --- |
 | `KnownTruth` | The predicate has the same result for every possible input in the supplied domain. | Present, including for a known `foundation.Null`. | Absent. |
-| `RestrictedDomain` | The new domain contains the supplied possible inputs for which the predicate is true. | Absent. | Present. |
+| `KnownNonFalse` | The nonempty input domain contains only True/NULL outcomes. | Absent. | Absent. |
+| `RestrictedDomain` | The new domain contains the supplied possible inputs for the selected outcome. | Absent. | Present. |
 | `Unreachable` | No input remains possible under the conclusion's dependencies. | Absent. | Absent. |
 
 `InputDomain()` always returns the **original** input domain. The narrower output, when present, is returned by `RestrictedDomain()`. `Scope()` comes from the original input. `Summary()` retains the exact predicate summary, including its source expression and result Type.
@@ -128,20 +130,20 @@ The package functions in [queries.go](queries.go) consume an exact `facts.Predic
 
 | Query | Question answered | Dependencies |
 | --- | --- | --- |
-| `ProveTruth(summary, input)` | Does this predicate have a uniform result over the possible inputs? | All input premises. |
+| `ProveNonFalse(summary, input)` | Is False impossible over the possible inputs? | All input assumptions. |
+| `ProveUniformTruth(summary, input)` | Does this predicate have a uniform result over the possible inputs? | All input premises. |
 | `RestrictToOutcome(summary, input, condition, outcome)` | Which inputs remain for the selected result? | Inherited assumptions plus condition=outcome. |
-| `RestrictToTrue(summary, input, condition)` | Which inputs remain when the predicate is True? | Inherited assumptions plus condition=True. |
 
-`ProveTruth` returns `(foundation.Optional[ScopedConclusion], error)`; `RestrictToTrue` returns `(ScopedConclusion, error)`. There are four distinct situations:
+`ProveUniformTruth` and `ProveNonFalse` return `(foundation.Optional[ScopedConclusion], error)`; `RestrictToOutcome` returns `(ScopedConclusion, error)`. There are four distinct situations:
 
 - A present `KnownTruth(Null)` means the predicate result is known to be SQL NULL.
-- An absent conclusion with no error means ProveTruth established no uniform truth over the supplied inputs.
+- An absent conclusion with no error means ProveUniformTruth established no uniform truth over the supplied inputs.
 - An `Unreachable` conclusion means no inputs remain possible under the dependencies.
 - An error means the operation failed, including an unsupported exact set operation.
 
-`RestrictToTrue` returns a conclusion directly on success: `RestrictedDomain` or `Unreachable`. These functions use explicit arguments; they need no mutable fact registry or evaluation context.
+`RestrictToOutcome` returns a conclusion directly on success: `RestrictedDomain` or `Unreachable`. These functions use explicit arguments; they need no mutable fact registry or evaluation context.
 
-### ProveTruth: test whether every possible input agrees
+### ProveUniformTruth: test whether every possible input agrees
 
 Let `D = input.InputSet()`, `T = summary.TrueSet()` and `N = summary.NullSet()`. These regions include NULL-input membership. False inputs are `F = U − (T ∪ N)` in the operand's declared universe.
 
@@ -159,9 +161,17 @@ For `x < 20`, inputs `{1, 3}` prove True, `{30}` proves False, and `{1, 30}` has
 
 The proof copies the input dependencies. It does not add the analyzed predicate as a premise, because it has established the outcome without assuming that predicate true. If the domain overapproximates actual inputs, an absent proof over that larger domain does not establish variation over the actual inputs.
 
-### RestrictToTrue: keep inputs where the condition passes
+### ProveNonFalse: exclude False without requiring uniform truth
 
-The condition premise supplies the additional assumption: this particular occurrence is required to be true. Before restricting inputs, the implementation checks that the premise belongs to the input scope and its expression is structurally equal to the summary source. Structural equality admits independently built copies; the caller remains responsible for associating the token with the actual retained occurrence.
+`ProveNonFalse` checks `D ⊆ T ∪ N`, equivalently `D ∩ F = ∅`. After validating operand identity and full Type, it returns `Unreachable` for an empty domain, `KnownNonFalse` for a nonempty subset, or an absent conclusion when no proof is established. Emptiness, union and subset errors propagate without publishing evidence.
+
+For `(x = 1) OR NULL` over `{1, 2}`, the results vary between True and NULL: `ProveUniformTruth` is absent but `ProveNonFalse` succeeds. Any possible False input prevents this certificate. Null-only inputs can also prove non-False.
+
+The conclusion retains the original summary, input domain, scope and labeled assumptions, without adding a dependency on the analyzed predicate. Neither optional payload is present: `KnownNonFalse` does not authorize a literal replacement. The contextual engine continues to require `KnownTruth`; nullable rewrite integration follows separately.
+
+### RestrictToOutcome with True: keep inputs where the condition passes
+
+With `foundation.True` as the outcome argument, the condition premise supplies the additional assumption: this particular occurrence is required to be true. Before restricting inputs, the implementation checks that the premise belongs to the input scope and its expression is structurally equal to the summary source. Structural equality admits independently built copies; the caller remains responsible for associating the token with the actual retained occurrence.
 
 With the same notation as above, the new domain is:
 
@@ -172,7 +182,7 @@ Premises = input.Premises followed by condition, deduplicated by identity
 
 ```mermaid
 flowchart TB
-    START["<b>RestrictToTrue</b><br/>Check operand, condition scope and source"]
+    START["<b>RestrictToOutcome(True)</b><br/>Check operand, condition scope and source"]
     VALUES["<b>Intersect full outcome sets</b><br/>D intersect T, including NULL membership"]
     DEPS["<b>Retain dependencies</b><br/>Input premises plus condition occurrence"]
     DOMAIN["<b>Construct InputDomain</b><br/>Same scope and original operand"]
@@ -185,7 +195,7 @@ flowchart TB
     EMPTY -->|No| RESULT
 ```
 
-As with ProveTruth, errors propagate rather than becoming a successful conclusion. For `x < 20`, starting with `{1, 30}` plus NULL produces `{1}` with NULL excluded: false and NULL predicate results do not pass. The reference still has its original nullable Type; the restriction is local to the domain.
+As with ProveUniformTruth, errors propagate rather than becoming a successful conclusion. For `x < 20`, starting with `{1, 30}` plus NULL produces `{1}` with NULL excluded: false and NULL predicate results do not pass. The reference still has its original nullable Type; the restriction is local to the domain.
 
 NULL is not always removed. For `(x < 20) OR true`, the null-input result is True, so a previously possible NULL remains possible. For `(x < 20) AND false`, no input passes. These outcomes come from intersection with `summary.TrueSet()`, without evaluating expressions in the query.
 
@@ -195,7 +205,7 @@ The condition dependency remains even if the value set is unchanged or empty. In
 
 For the null-propagating predicate `x < 20`:
 
-| Possible inputs | ProveTruth result | RestrictToTrue result |
+| Possible inputs | ProveUniformTruth result | RestrictToOutcome(True) result |
 | --- | --- | --- |
 | `{1, 3}` | KnownTruth(True) | RestrictedDomain containing `{1, 3}` |
 | `{30}` | KnownTruth(False) | Unreachable |
@@ -216,9 +226,9 @@ Now analyze `x < 25` against that restricted domain:
 flowchart BT
     D["<b>Original domain</b><br/>{3, 12, 30} and NULL<br/>Dependencies: P"]
     Q["<b>Condition occurrence Q</b><br/>x &lt; 20"]
-    R["<b>RestrictToTrue</b><br/>{3, 12}, no NULL<br/>Dependencies: P, Q"]
+    R["<b>RestrictToOutcome(True)</b><br/>{3, 12}, no NULL<br/>Dependencies: P, Q"]
     TARGET["<b>Target summary</b><br/>x &lt; 25"]
-    PROOF["<b>ProveTruth</b><br/>KnownTruth(True)<br/>Dependencies: P, Q"]
+    PROOF["<b>ProveUniformTruth</b><br/>KnownTruth(True)<br/>Dependencies: P, Q"]
 
     D --> R
     Q --> R

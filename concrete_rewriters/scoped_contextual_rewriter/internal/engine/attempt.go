@@ -121,7 +121,7 @@ func (r *Engine) NewAttempt(source *expressions.LogicalExpression, guard GuardCa
 	if err != nil {
 		return absent, err
 	}
-	conclusion, err := scoped_reasoning.RestrictToTrue(guard.Summary, input, premise)
+	conclusion, err := scoped_reasoning.RestrictToOutcome(guard.Summary, input, premise, foundation.True)
 	if err != nil {
 		return absent, err
 	}

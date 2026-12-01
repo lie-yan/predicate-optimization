@@ -79,7 +79,7 @@ func Example_scalarNullableContradiction() {
 	fmt.Println("evaluation at NULL is NULL:", result.IsNull())
 	scope := scoped_reasoning.NewScope()
 	nullOnly := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, fixtures.Must(input_value_set.NewInputValueSet(x.Type(), summary.TrueSet().NonNullValues(), true)), nil))
-	proof, hasProof := fixtures.Must(scoped_reasoning.ProveTruth(summary, nullOnly)).Get()
+	proof, hasProof := fixtures.Must(scoped_reasoning.ProveUniformTruth(summary, nullOnly)).Get()
 	truth, hasTruth := proof.Truth().Get()
 	fmt.Println("null-only proof is known NULL:", hasProof && proof.Kind() == scoped_reasoning.KnownTruth && hasTruth && truth == foundation.Null)
 	// Output:
@@ -142,20 +142,20 @@ func Example_scalarRangeGuard() {
 	scope := scoped_reasoning.NewScope()
 	universe := fixtures.Must(finite.NewExcludedEquatableValueSet(testbedvalues.ValueFactory{}, integer, nil))
 	input := fixtures.Must(scoped_reasoning.NewInputDomain(scope, x, fixtures.Must(input_value_set.NewInputValueSet(x.Type(), universe, true)), nil))
-	_, globallyKnown := fixtures.Must(scoped_reasoning.ProveTruth(targetSummary, input)).Get()
+	_, globallyKnown := fixtures.Must(scoped_reasoning.ProveUniformTruth(targetSummary, input)).Get()
 	fmt.Println("uniform before guard:", globallyKnown)
 
 	// Registration records an occurrence; restriction establishes its true-input
 	// domain conditionally, retaining that occurrence as a dependency.
 	premise := fixtures.Must(scope.RegisterPremise(guard))
-	restriction := fixtures.Must(scoped_reasoning.RestrictToTrue(guardSummary, input, premise))
+	restriction := fixtures.Must(scoped_reasoning.RestrictToOutcome(guardSummary, input, premise, foundation.True))
 	restricted, hasDomain := restriction.RestrictedDomain().Get()
 	if !hasDomain {
 		panic("expected reachable restricted domain")
 	}
 	fmt.Println("guarded inputs:", restricted.InputSet().NonNullValues())
 	fmt.Println("NULL still possible:", restricted.InputSet().IncludesNull())
-	proof, hasProof := fixtures.Must(scoped_reasoning.ProveTruth(targetSummary, restricted)).Get()
+	proof, hasProof := fixtures.Must(scoped_reasoning.ProveUniformTruth(targetSummary, restricted)).Get()
 	if !hasProof {
 		panic("expected conditional proof")
 	}

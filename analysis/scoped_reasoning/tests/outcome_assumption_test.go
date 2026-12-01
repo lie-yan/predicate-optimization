@@ -65,7 +65,7 @@ func checkOutcomeRestrictions(t *testing.T, context functioninterfaces.FunctionC
 			if result.Kind() != scoped_reasoning.RestrictedDomain || !must(domain.InputSet().IsSubsetOf(input.InputSet())) {
 				t.Fatal("restriction expanded inputs")
 			}
-			proof, ok := must(scoped_reasoning.ProveTruth(summary, domain)).Get()
+			proof, ok := must(scoped_reasoning.ProveUniformTruth(summary, domain)).Get()
 			truth, known := proof.Truth().Get()
 			if !ok || !known || truth != outcome || proof.InputDomain() != domain {
 				t.Fatal("proof lost branch association")

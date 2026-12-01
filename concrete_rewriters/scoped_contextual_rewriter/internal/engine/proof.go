@@ -53,7 +53,7 @@ func (a *RewriteAttempt) ProveLiteral(source expressions.Expression, context Rew
 	if !summary.Operand().EqualsTo(a.input.Operand()) {
 		return absent, nil
 	}
-	result, err := scoped_reasoning.ProveTruth(summary, a.input)
+	result, err := scoped_reasoning.ProveUniformTruth(summary, a.input)
 	if err != nil {
 		return absent, err
 	}

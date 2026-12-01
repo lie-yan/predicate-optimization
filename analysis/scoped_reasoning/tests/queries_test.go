@@ -76,7 +76,38 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 			passing++
 		}
 	}
-	proof, present := must(scoped_reasoning.ProveTruth(summary, input)).Get()
+	nonFalse, proved := must(scoped_reasoning.ProveNonFalse(summary, input)).Get()
+	if proved != !outcomes[foundation.False] {
+		t.Fatal("non-False proof disagrees with interpretation")
+	}
+	if proved {
+		if nonFalse.Summary() != summary || nonFalse.InputDomain() != input || nonFalse.Scope() != input.Scope() {
+			t.Fatal("non-False proof lost contextual evidence")
+		}
+		kind := scoped_reasoning.KnownNonFalse
+		if len(outcomes) == 0 {
+			kind = scoped_reasoning.Unreachable
+		}
+		_, truthPresent := nonFalse.Truth().Get()
+		_, restrictionPresent := nonFalse.RestrictedDomain().Get()
+		if nonFalse.Kind() != kind || truthPresent || restrictionPresent {
+			t.Fatal("wrong non-False conclusion or payload")
+		}
+		assumptions := nonFalse.Assumptions()
+		if len(assumptions) != len(input.Assumptions()) {
+			t.Fatal("non-False proof changed dependencies")
+		}
+		for i, expected := range input.Assumptions() {
+			if !assumptions[i].EqualsTo(expected) {
+				t.Fatal("non-False proof changed assumption identity or label")
+			}
+			assumptions[i] = nil
+			if !nonFalse.Assumptions()[i].EqualsTo(expected) {
+				t.Fatal("non-False proof exposed its dependency slice")
+			}
+		}
+	}
+	proof, present := must(scoped_reasoning.ProveUniformTruth(summary, input)).Get()
 	if present != (len(outcomes) <= 1) {
 		t.Fatalf("uniform proof presence mismatch for %s on %s + null=%t", summary.Source(), input.InputSet().NonNullValues(), input.InputSet().IncludesNull())
 	}
@@ -99,7 +130,7 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 			t.Fatal("wrong known truth")
 		}
 	}
-	result := must(scoped_reasoning.RestrictToTrue(summary, input, premise))
+	result := must(scoped_reasoning.RestrictToOutcome(summary, input, premise, foundation.True))
 	if result.Summary() != summary || result.InputDomain() != input || result.Scope() != input.Scope() {
 		t.Fatal("restriction lost context")
 	}
@@ -239,7 +270,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 		checkQueries(t, context, summaryOf(context, predicate), input, premise, inputs)
 	}
 	// Adding the same occurrence again deduplicates it; it never discharges it.
-	result := must(scoped_reasoning.RestrictToTrue(guardSummary, input, guardPremise))
+	result := must(scoped_reasoning.RestrictToOutcome(guardSummary, input, guardPremise, foundation.True))
 	if len(result.Assumptions()) != 1 || result.Assumptions()[0].Premise() != guardPremise {
 		t.Fatal("retained guard lost or duplicated")
 	}
@@ -249,7 +280,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 	}
 	// The same expression registered again is a distinct dependency.
 	otherOccurrence := must(scope.RegisterPremise(guard))
-	other := must(scoped_reasoning.RestrictToTrue(guardSummary, input, otherOccurrence))
+	other := must(scoped_reasoning.RestrictToOutcome(guardSummary, input, otherOccurrence, foundation.True))
 	if len(other.Assumptions()) != 2 {
 		t.Fatal("distinct guard occurrences collapsed")
 	}
@@ -274,10 +305,14 @@ func TestQueriesRejectMismatchedEvidence(t *testing.T) {
 		if operand == otherColumn {
 			expected = value_set.ErrInvalidInput
 		}
-		if result, err := scoped_reasoning.ProveTruth(summary, bad); !errors.Is(err, expected) {
+		if result, err := scoped_reasoning.ProveUniformTruth(summary, bad); !errors.Is(err, expected) {
 			t.Fatalf("operand mismatch: %v, %v", result, err)
 		}
-		if _, err := scoped_reasoning.RestrictToTrue(summary, bad, premise); !errors.Is(err, expected) {
+		result, err := scoped_reasoning.ProveNonFalse(summary, bad)
+		if _, present := result.Get(); present || !errors.Is(err, expected) {
+			t.Fatalf("non-False operand mismatch: %v", err)
+		}
+		if _, err := scoped_reasoning.RestrictToOutcome(summary, bad, premise, foundation.True); !errors.Is(err, expected) {
 			t.Fatalf("restriction operand mismatch: %v", err)
 		}
 	}
@@ -286,13 +321,13 @@ func TestQueriesRejectMismatchedEvidence(t *testing.T) {
 		must(scoped_reasoning.NewScope().RegisterPremise(predicate)),
 		must(scope.RegisterPremise(logical(foundation.Not, predicate))),
 	} {
-		if _, err := scoped_reasoning.RestrictToTrue(summary, input, bad); !errors.Is(err, value_set.ErrInvalidInput) {
+		if _, err := scoped_reasoning.RestrictToOutcome(summary, input, bad, foundation.True); !errors.Is(err, value_set.ErrInvalidInput) {
 			t.Fatalf("bad condition accepted: %v", err)
 		}
 	}
 	// Structural equality admits an independently built copy of the source.
 	copy := comparison(context, foundation.Equal, reference(typ), one)
-	if _, err := scoped_reasoning.RestrictToTrue(summary, input, must(scope.RegisterPremise(copy))); err != nil {
+	if _, err := scoped_reasoning.RestrictToOutcome(summary, input, must(scope.RegisterPremise(copy)), foundation.True); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -370,7 +405,7 @@ func TestFalseInputsDerivationFailures(t *testing.T) {
 			nullInputs := must(input_value_set.NewInputValueSet(ref.Type(), must(set.Difference(set)), original.NullSet().IncludesNull()))
 			summary := must(facts.NewPredicateSummary(ref, trueInputs, nullInputs, original.Source()))
 			input := must(scoped_reasoning.NewInputDomain(scoped_reasoning.NewScope(), ref, must(input_value_set.NewInputValueSet(ref.Type(), &failingSet{ValueSet: values}, false)), nil))
-			proof, err := scoped_reasoning.ProveTruth(summary, input)
+			proof, err := scoped_reasoning.ProveUniformTruth(summary, input)
 			if _, present := proof.Get(); present || !errors.Is(err, cause) {
 				t.Fatal("False-region derivation lost error or published proof", err)
 			}
@@ -412,29 +447,31 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 			{ValueSet: possible, subsetError: cause, subsetFailureAt: 3},
 		} {
 			bad := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), set, false)), nil))
-			result, err := scoped_reasoning.ProveTruth(summary, bad)
+			result, err := scoped_reasoning.ProveUniformTruth(summary, bad)
 			if _, present := result.Get(); present || !errors.Is(err, cause) {
 				t.Fatalf("proof suppressed error: %v", err)
 			}
 		}
 		for _, set := range []*failingSet{{ValueSet: possible, intersectError: cause}, {ValueSet: possible, intersection: &failingSet{ValueSet: possible, emptyError: cause}}} {
 			bad := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), set, false)), nil))
-			_, err := scoped_reasoning.RestrictToTrue(summary, bad, premise)
+			_, err := scoped_reasoning.RestrictToOutcome(summary, bad, premise, foundation.True)
 			if !errors.Is(err, cause) {
 				t.Fatalf("restriction suppressed error: %v", err)
 			}
 		}
 	}
 	for _, bad := range []*facts.PredicateSummary{nil, {}} {
-		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveTruth(bad, input) })
-		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToTrue(bad, input, premise) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveUniformTruth(bad, input) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveNonFalse(bad, input) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(bad, input, premise, foundation.True) })
 	}
 	for _, bad := range []*scoped_reasoning.InputDomain{nil, {}} {
-		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveTruth(summary, bad) })
-		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToTrue(summary, bad, premise) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveUniformTruth(summary, bad) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveNonFalse(summary, bad) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(summary, bad, premise, foundation.True) })
 	}
 	for _, bad := range []*scoped_reasoning.Premise{nil, {}} {
-		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToTrue(summary, input, bad) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(summary, input, bad, foundation.True) })
 	}
 	var zero scoped_reasoning.ScopedConclusion
 	for _, call := range []func(){func() { zero.Kind() }, func() { zero.Summary() }, func() { zero.InputDomain() }, func() { zero.Scope() }, func() { zero.Truth() }, func() { zero.RestrictedDomain() }, func() { zero.Assumptions() }} {

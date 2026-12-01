@@ -657,3 +657,11 @@ General optimizer orchestration, bounded-work fallback, and live Milvus compatib
 ### Outcome-labeled dependencies
 
 Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Nullable attempts retain independent True/NULL restrictions and use checked conjunct certificates with final validation at acceptance. Public selection admits exact nullable guards without changing source-form admission or adding an implicit fixed-point loop.
+
+## Nullable phase validation
+
+[Nullable phase-gate tests](tests/nullable_phase_gate_test.go) exercise successful reductions over Bool, Int64, VARCHAR, Float32 and Float64, including NULL inputs, NaN candidates, infinities and signed zero. They compare source, typed-True intermediate and separate cleanup results with independent expected truths, then repeat the passes after guard paths change. Shared-target fixtures use separate paired providers and retain occurrence-specific assumptions.
+
+[Provider boundary tests](tests/provider_boundaries_test.go) cover both operand nullabilities, late failures after earlier progress, clean retries and retained evaluation failures on all three guard outcomes. [Touchstone tests](tests/touchstone_test.go) preserve the non-nullable expected reduction and nullable counterexamples while demonstrating safe removal of a duplicate nullable guard. These are local semantic fixtures, not live Milvus or query-latency validation.
+
+The stable `BenchmarkScopedOutcomeBaseline` workloads measure optimizer work only. Nullable redundancy now reduces, while nullable contradiction still declines after analysis. Pre-Phase-B nullable timings measured early exclusion, so they are not equivalent-work comparisons. The local phase-gate run also found 6–17% higher non-null optimizer medians versus pre-Phase-B `465f861`; performance remains a follow-up opportunity rather than a claim of this feature.

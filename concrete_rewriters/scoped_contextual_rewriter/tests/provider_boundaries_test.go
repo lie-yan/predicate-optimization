@@ -34,77 +34,79 @@ func (p *boundaryProvider) ComparisonFunction(op foundation.OperatorType, a, b t
 // EV.01/EV.09: fail after valid source construction; both passes preserve the
 // provider's error categories and return no successful partial replacement.
 func TestPublicProviderInspectionFailures(t *testing.T) {
-	for _, mode := range []string{"metadata", "foreign lookup handle", "wrong lookup signature", "nil lookup handle", "lookup failure", "unsupported plus contract failure"} {
-		t.Run(mode, func(t *testing.T) {
-			p := &boundaryProvider{contextualProvider: &contextualProvider{FunctionContext: must(testbed.NewStandardContext())}}
-			x := reference("x", must(types.NewIntType(types.Int64, foundation.NonNull)))
-			guard := membership(x, 1)
-			target := comparison(p, foundation.Equal, x, 2)
-			source := logical(foundation.And, guard, logical(foundation.Not, target), booleanLiteral(foundation.False, foundation.NonNull))
-			before := expressions.PrettyPrint(source)
-			var causes []error
-			switch mode {
-			case "metadata":
-				causes = []error{functions.ErrUnknownHandle}
-				p.metadata = func(functioninterfaces.FunctionHandle) (*functions.FunctionMetadata, error) {
-					return nil, fmt.Errorf("fixture metadata: %w", causes[0])
-				}
-			case "foreign lookup handle":
-				foreign := must(testbed.NewStandardContext())
-				h := must(foreign.ComparisonFunction(foundation.Equal, x.Type(), x.Type()))
-				p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
-					return h, nil
-				}
-				causes = []error{functions.ErrIncompatibleHandle}
-			case "wrong lookup signature":
-				b := must(types.NewBoolType(foundation.NonNull))
-				h := must(p.ComparisonFunction(foundation.Equal, b, b))
-				p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
-					return h, nil
-				}
-				causes = []error{functions.ErrContractViolation, functions.ErrUnsupportedLookup}
-			case "nil lookup handle":
-				p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
-					return nil, nil
-				}
-				causes = []error{functions.ErrContractViolation}
-			default:
-				causes = []error{errors.New("equality lookup failed")}
-				if mode == "unsupported plus contract failure" {
-					causes = []error{functions.ErrUnsupportedLookup, functions.ErrContractViolation}
-				}
-				p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
-					return nil, fmt.Errorf("fixture lookup: %w", errors.Join(causes...))
-				}
-			}
-			trees := []rewriter.ExpressionTreeRewriter[struct{}]{
-				rewriter.NewExpressionTreeRewriter[struct{}](scoped_contextual_rewriter.NewScopedContextualRewriter(testbedvalues.ValueFactory{}, p)),
-				rewriter.NewExpressionTreeRewriter[struct{}](boolean_cleanup_rewriter.NewBooleanCleanupRewriter(testbedvalues.ValueFactory{}, p)),
-			}
-			for _, tree := range trees {
-				got, err := tree.Rewrite(source, struct{}{})
-				if got != nil || err == nil {
-					t.Fatal("provider error returned a candidate", err)
-				}
-				for _, cause := range causes {
-					if !errors.Is(err, cause) {
-						t.Fatalf("lost category %v: %v", cause, err)
+	for _, nullable := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
+		for _, mode := range []string{"metadata", "foreign lookup handle", "wrong lookup signature", "nil lookup handle", "lookup failure", "unsupported plus contract failure"} {
+			t.Run(fmt.Sprint(mode, nullable), func(t *testing.T) {
+				p := &boundaryProvider{contextualProvider: &contextualProvider{FunctionContext: must(testbed.NewStandardContext())}}
+				x := reference("x", must(types.NewIntType(types.Int64, nullable)))
+				guard := membership(x, 1)
+				target := comparison(p, foundation.Equal, x, 2)
+				source := logical(foundation.And, guard, logical(foundation.Not, target), booleanLiteral(foundation.False, foundation.NonNull))
+				before := expressions.PrettyPrint(source)
+				var causes []error
+				switch mode {
+				case "metadata":
+					causes = []error{functions.ErrUnknownHandle}
+					p.metadata = func(functioninterfaces.FunctionHandle) (*functions.FunctionMetadata, error) {
+						return nil, fmt.Errorf("fixture metadata: %w", causes[0])
+					}
+				case "foreign lookup handle":
+					foreign := must(testbed.NewStandardContext())
+					h := must(foreign.ComparisonFunction(foundation.Equal, x.Type(), x.Type()))
+					p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
+						return h, nil
+					}
+					causes = []error{functions.ErrIncompatibleHandle}
+				case "wrong lookup signature":
+					b := must(types.NewBoolType(foundation.NonNull))
+					h := must(p.ComparisonFunction(foundation.Equal, b, b))
+					p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
+						return h, nil
+					}
+					causes = []error{functions.ErrContractViolation, functions.ErrUnsupportedLookup}
+				case "nil lookup handle":
+					p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
+						return nil, nil
+					}
+					causes = []error{functions.ErrContractViolation}
+				default:
+					causes = []error{errors.New("equality lookup failed")}
+					if mode == "unsupported plus contract failure" {
+						causes = []error{functions.ErrUnsupportedLookup, functions.ErrContractViolation}
+					}
+					p.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
+						return nil, fmt.Errorf("fixture lookup: %w", errors.Join(causes...))
 					}
 				}
-			}
-			if p.evaluations != 0 || expressions.PrettyPrint(source) != before {
-				t.Fatal("failure evaluated or mutated source")
-			}
-			p.lookup, p.metadata = nil, nil
-			for _, tree := range trees {
-				if _, err := tree.Rewrite(source, struct{}{}); err != nil {
-					t.Fatal("retry retained failed state", err)
+				trees := []rewriter.ExpressionTreeRewriter[struct{}]{
+					rewriter.NewExpressionTreeRewriter[struct{}](scoped_contextual_rewriter.NewScopedContextualRewriter(testbedvalues.ValueFactory{}, p)),
+					rewriter.NewExpressionTreeRewriter[struct{}](boolean_cleanup_rewriter.NewBooleanCleanupRewriter(testbedvalues.ValueFactory{}, p)),
 				}
-			}
-			if p.evaluations != 0 {
-				t.Fatal("retry evaluated expressions")
-			}
-		})
+				for _, tree := range trees {
+					got, err := tree.Rewrite(source, struct{}{})
+					if got != nil || err == nil {
+						t.Fatal("provider error returned a candidate", err)
+					}
+					for _, cause := range causes {
+						if !errors.Is(err, cause) {
+							t.Fatalf("lost category %v: %v", cause, err)
+						}
+					}
+				}
+				if p.evaluations != 0 || expressions.PrettyPrint(source) != before {
+					t.Fatal("failure evaluated or mutated source")
+				}
+				p.lookup, p.metadata = nil, nil
+				for _, tree := range trees {
+					if _, err := tree.Rewrite(source, struct{}{}); err != nil {
+						t.Fatal("retry retained failed state", err)
+					}
+				}
+				if p.evaluations != 0 {
+					t.Fatal("retry evaluated expressions")
+				}
+			})
+		}
 	}
 }
 
@@ -266,6 +268,63 @@ func TestPublicAdmittedOmissionEvaluationCounts(t *testing.T) {
 			}
 			if provider.evaluations-before != wantCalls || !got.EqualsTo(booleanLiteral(truthOf(n == 1), foundation.NonNull).Value()) {
 				t.Fatal("unexpected admitted omission count or result")
+			}
+		}
+	}
+}
+
+func TestNullablePublicFailureAfterProgressAndCleanRetry(t *testing.T) {
+	provider := &contextualProvider{FunctionContext: must(testbed.NewStandardContext())}
+	x := reference("x", must(types.NewIntType(types.Int64, foundation.MayNull)))
+	guard := membership(x, 1)
+	first := membership(x, 1, 2)
+	later := comparison(provider, foundation.LessThan, x, 10)
+	source := logical(foundation.And, guard, first, later)
+	tree := rewriter.NewExpressionTreeRewriter[struct{}](scoped_contextual_rewriter.NewScopedContextualRewriter(testbedvalues.ValueFactory{}, provider))
+	sentinel := errors.New("late nullable inspection failure")
+	queries := 0
+	// Selection sees this handle once; the second inspection follows the first proof.
+	provider.metadata = func(handle functioninterfaces.FunctionHandle) (*functions.FunctionMetadata, error) {
+		if handle.EqualsTo(later.Handle()) {
+			queries++
+			if queries == 2 {
+				return nil, sentinel
+			}
+		}
+		return provider.FunctionContext.Metadata(handle)
+	}
+	before := expressions.PrettyPrint(source)
+	result, err := tree.Rewrite(source, struct{}{})
+	if result != nil || !errors.Is(err, sentinel) || queries != 2 || provider.evaluations != 0 || expressions.PrettyPrint(source) != before {
+		t.Fatal("late failure lost category or leaked partial output", err)
+	}
+	provider.metadata = nil
+	result = must(tree.Rewrite(source, struct{}{}))
+	if !result.EqualsTo(logical(foundation.And, guard, booleanLiteral(foundation.True, foundation.MayNull), booleanLiteral(foundation.True, foundation.MayNull))) {
+		t.Fatal("retry retained failed state")
+	}
+}
+
+func TestNullablePublicRetainedFailureOnAllGuardOutcomes(t *testing.T) {
+	provider := &contextualProvider{FunctionContext: must(testbed.NewStandardContext())}
+	x := reference("x", must(types.NewIntType(types.Int64, foundation.MayNull)))
+	failure := errors.New("retained nullable R fails")
+	failingProvider, handle := boundaryFunction(nil, func([]valueinterfaces.Value) (valueinterfaces.Value, error) { return nil, failure })
+	failing := must(expressions.NewCallExpression(failingProvider, handle, nil))
+	guard := membership(x, 1)
+	stages := rewriteScalarFixture(t, provider, logical(foundation.And, guard, membership(x, 1, 2), failing), logical(foundation.And, guard, failing))
+	if failingProvider.evaluations != 0 {
+		t.Fatal("optimization evaluated R")
+	}
+	evaluator := interpreter.NewExpressionInterpreterWithFunctionContext(testbedvalues.ValueFactory{}, provider)
+	for _, v := range []valueinterfaces.Value{integer(1, foundation.MayNull).Value(), integer(3, foundation.MayNull).Value(), must(testbedvalues.NewNull(x.Type()))} {
+		for _, node := range stages {
+			calls := failingProvider.evaluations
+			if _, err := evaluator.Evaluate(node, contextualRow{{x, v}}); !errors.Is(err, failure) || !errors.Is(err, functions.ErrEvaluationFailure) {
+				t.Fatal("retained failure suppressed", err)
+			}
+			if failingProvider.evaluations != calls+1 {
+				t.Fatal("retained occurrence evaluation changed")
 			}
 		}
 	}

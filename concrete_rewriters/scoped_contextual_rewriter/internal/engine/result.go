@@ -35,7 +35,7 @@ type RewriteStep struct {
 // RewriteResult pairs a tentative expression with the evidence for retained changes.
 // Rejected changes return the original expression without their tentative steps.
 type RewriteResult struct {
-	// owner is set only by a completed Rewrite; tentative results cannot be accepted.
+	// owner records completed traversal by Rewrite; Accept validates the candidate.
 	owner *RewriteAttempt
 	// Tentative subtree; publication requires later whole-region acceptance.
 	expression expressions.Expression

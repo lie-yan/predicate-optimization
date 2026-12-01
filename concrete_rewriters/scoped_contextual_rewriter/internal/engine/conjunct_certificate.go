@@ -59,9 +59,6 @@ func (a *RewriteAttempt) checkConjunctEvidence(context RewriteContext, target ex
 	if !nullable || a.guard.Expression.Type().Nullability() != foundation.MayNull {
 		return invalidAcceptance("certificate requires a nullable guard")
 	}
-	if err := a.checkRetainedGuard(a.source); err != nil {
-		return err
-	}
 	if err := checkConjunct(a.source, context.Path, target); err != nil {
 		return err
 	}
@@ -87,7 +84,7 @@ func (a *RewriteAttempt) checkConjunctEvidence(context RewriteContext, target ex
 		return invalidAcceptance("missing guard-NULL evidence")
 	}
 	if nullRestriction.Kind() == scoped_reasoning.Unreachable {
-		if err := a.checkBranchProof(nullProof, a.guard.Expression, a.original, foundation.Null); err != nil {
+		if err := a.checkBranchDomain(nullProof, a.original, foundation.Null); err != nil {
 			return err
 		}
 		if nullProof.Kind() != scoped_reasoning.Unreachable || nullProof.Summary() != a.guard.Summary {
@@ -98,7 +95,7 @@ func (a *RewriteAttempt) checkConjunctEvidence(context RewriteContext, target ex
 		if !present {
 			return invalidAcceptance("missing guard-NULL domain")
 		}
-		if err := a.checkBranchProof(nullProof, target, nullInput, foundation.Null); err != nil {
+		if err := a.checkBranchDomain(nullProof, nullInput, foundation.Null); err != nil {
 			return err
 		}
 		if nullProof.Kind() != scoped_reasoning.KnownNonFalse || nullProof.Summary() != trueProof.Summary() {
@@ -108,13 +105,23 @@ func (a *RewriteAttempt) checkConjunctEvidence(context RewriteContext, target ex
 	return nil
 }
 
-// checkBranchProof binds evidence to the full operand, exact source and labeled domain.
+// checkBranchProof binds the exact source, full operand and labeled domain.
+// Source identity preserves the Type guaranteed by PredicateSummary construction.
 func (a *RewriteAttempt) checkBranchProof(proof scoped_reasoning.ScopedConclusion, source expressions.Expression, domain *scoped_reasoning.InputDomain, outcome foundation.TruthValue) error {
-	if proof.Summary().Source() != source || !proof.Summary().Type().EqualsTo(source.Type()) || proof.InputDomain() != domain || !proof.Scope().EqualsTo(a.scope) || !proof.Summary().Operand().EqualsTo(a.original.Operand()) {
-		return invalidAcceptance("certificate source, Type, operand or branch domain disagrees")
+	if proof.Summary().Source() != source || !proof.Summary().Operand().EqualsTo(a.original.Operand()) {
+		return invalidAcceptance("certificate source or operand disagrees")
+	}
+	return a.checkBranchDomain(proof, domain, outcome)
+}
+
+// checkBranchDomain checks the alternative branch and its guard label. Exact
+// domain identity preserves its validated scope; premise identity includes scope.
+func (a *RewriteAttempt) checkBranchDomain(proof scoped_reasoning.ScopedConclusion, domain *scoped_reasoning.InputDomain, outcome foundation.TruthValue) error {
+	if proof.InputDomain() != domain {
+		return invalidAcceptance("certificate uses a different branch domain")
 	}
 	assumptions := proof.Assumptions()
-	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != outcome || !assumptions[0].Scope().EqualsTo(a.scope) {
+	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != outcome {
 		return invalidAcceptance("certificate has foreign or wrong-outcome assumptions")
 	}
 	return nil

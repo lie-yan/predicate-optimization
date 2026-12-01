@@ -54,7 +54,7 @@ func (a *RewriteAttempt) checkAttempt() error {
 		return invalidAcceptance("expected a constructed attempt")
 	}
 	boolean, ok := a.guard.Expression.Type().(*types.BoolType)
-	if !ok || a.guard.Summary.Source() != a.guard.Expression || !a.guard.Summary.Type().EqualsTo(boolean) {
+	if !ok || a.guard.Summary.Source() != a.guard.Expression {
 		return invalidAcceptance("guard must be the complete summary source")
 	}
 	if !a.scope.EqualsTo(a.premise.Scope()) || !a.scope.EqualsTo(a.input.Scope()) || a.premise.Expression() != a.guard.Expression || !a.input.Operand().EqualsTo(a.guard.Summary.Operand()) {

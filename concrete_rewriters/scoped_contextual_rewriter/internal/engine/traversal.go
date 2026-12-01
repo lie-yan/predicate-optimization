@@ -11,7 +11,8 @@ import (
 )
 
 // Rewrite derives a tentative complete region under this attempt's one guard.
-// It dispatches by guard nullability and validates completion before assigning ownership.
+// It dispatches by guard nullability and records traversal completion.
+// Accept performs final candidate validation.
 // It does not create nested owners, accept the candidate or publish a replacement.
 func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	assertions.NotNilPointer(a)
@@ -19,16 +20,10 @@ func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	if err := a.checkAttempt(); err != nil {
 		return RewriteResult{}, err
 	}
-	if err := a.checkRetainedGuard(a.source); err != nil {
-		return RewriteResult{}, err
-	}
 	var result RewriteResult
 	var err error
 	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
 		result, err = a.RewriteConjuncts()
-		if err == nil {
-			err = a.checkNullableResult(result)
-		}
 	} else {
 		result, err = a.Visit(a.source, RewriteContext{Attempt: a})
 	}

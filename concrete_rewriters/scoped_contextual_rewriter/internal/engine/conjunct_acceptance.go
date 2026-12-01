@@ -7,19 +7,15 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-// checkConjunctStep closes both branch obligations at the recorded occurrence.
-// It reads retained evidence and literal payloads without constructing values,
-// querying providers, repeating set operations or evaluating expressions.
-func (a *RewriteAttempt) checkConjunctStep(step RewriteStep) error {
+// checkConjunctStepBinding binds an immutable checked certificate to its step and
+// exact-Type True replacement. Final acceptance separately rechecks its evidence.
+func (a *RewriteAttempt) checkConjunctStepBinding(step RewriteStep) error {
 	certificate := step.Certificate
 	if a == nil || step.Kind != NullableConjunctNeutralization || certificate == nil || certificate.owner != a || certificate.target != step.Source || !certificate.path.EqualsTo(step.Path) || assertions.IsNil(step.Source) || assertions.IsNil(step.After) || step.Before != step.Source {
 		return invalidAcceptance("nullable step disagrees with its certificate or source")
 	}
 	if _, present := step.Conclusion.Get(); present {
 		return invalidAcceptance("nullable step cannot use uniform substitution evidence")
-	}
-	if err := a.checkConjunctEvidence(RewriteContext{Attempt: a, Path: step.Path}, step.Source, foundation.Some(certificate.trueProof), foundation.Some(certificate.nullProof)); err != nil {
-		return err
 	}
 	if !step.Source.Type().EqualsTo(step.After.Type()) {
 		return invalidAcceptance("nullable step changed the full Type")
@@ -50,7 +46,11 @@ func (a *RewriteAttempt) checkNullableResult(result RewriteResult) error {
 			if step.Source != source || step.After != candidate {
 				return invalidAcceptance("nullable step does not describe the candidate occurrence")
 			}
-			if err := a.checkConjunctStep(step); err != nil {
+			if err := a.checkConjunctStepBinding(step); err != nil {
+				return err
+			}
+			certificate := step.Certificate
+			if err := a.checkConjunctEvidence(RewriteContext{Attempt: a, Path: step.Path}, step.Source, foundation.Some(certificate.trueProof), foundation.Some(certificate.nullProof)); err != nil {
 				return err
 			}
 			next++

@@ -25,14 +25,14 @@ func (a *RewriteAttempt) ProveConjunct(source expressions.Expression, context Re
 	if !nullable {
 		return absent, invalidAcceptance("conjunct proof requires a nullable guard")
 	}
-	original, err := context.Path.Resolve(a.source)
-	if err != nil {
-		return absent, err
-	}
-	if original != source {
-		return absent, invalidAcceptance("conjunct proof has a stale source")
-	}
 	if a.guard.Path.IsPrefixOf(context.Path) || context.Path.IsPrefixOf(a.guard.Path) {
+		original, err := context.Path.Resolve(a.source)
+		if err != nil {
+			return absent, err
+		}
+		if original != source {
+			return absent, invalidAcceptance("conjunct proof has a stale source")
+		}
 		return absent, nil
 	}
 	// A direct proof request must not bypass the traversal's AND-only boundary.
@@ -109,7 +109,7 @@ func (a *RewriteAttempt) NewConjunctStep(context RewriteContext, source, after e
 		return RewriteStep{}, invalidAcceptance("foreign conjunct step owner")
 	}
 	step := RewriteStep{Kind: NullableConjunctNeutralization, Path: context.Path.Clone(), Source: source, Before: source, After: after, Certificate: certificate}
-	if err := a.checkConjunctStep(step); err != nil {
+	if err := a.checkConjunctStepBinding(step); err != nil {
 		return RewriteStep{}, err
 	}
 	return step, nil
@@ -124,9 +124,6 @@ func (a *RewriteAttempt) RewriteConjuncts() (RewriteResult, error) {
 	}
 	if _, nullable := a.nullRestriction.Get(); !nullable {
 		return RewriteResult{}, invalidAcceptance("conjunct traversal requires a nullable guard")
-	}
-	if err := a.checkRetainedGuard(a.source); err != nil {
-		return RewriteResult{}, err
 	}
 	return a.visitConjunct(a.source, RewriteContext{Attempt: a})
 }

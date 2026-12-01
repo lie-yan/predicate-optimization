@@ -191,8 +191,8 @@ func (s *EquatableValueSet) EqualsTo(other value_set.ValueSet) (bool, error) {
 	return rightDifference.IsEmpty()
 }
 
-// Inputs are constructed, normalized, compatible sets. All results own their
-// slices and share immutable Values. No constructor pass or universe enumeration
+// Inputs are constructed, normalized, compatible sets. Results may share
+// immutable entry slices and Values. No constructor pass or universe enumeration
 // is needed: finite helper operations preserve uniqueness and normalization.
 func unionEquatable(a, b *EquatableValueSet) *EquatableValueSet {
 	result := &EquatableValueSet{factory: a.factory, typ: a.typ}

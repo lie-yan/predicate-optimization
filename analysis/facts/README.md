@@ -1,16 +1,16 @@
 # Predicate summaries
 
-`PredicateSummary` stores exact True and NULL input regions in parallel through `OutcomeSet`. Both sets use the operand's full declared Type. The source predicate and its exact Boolean result Type are retained independently; a conservatively nullable result remains nullable even when its NULL region is empty.
+`PredicateSummary` stores exact True and NULL input regions in parallel through `InputValueSet`. Both sets use the operand's full declared Type. The source predicate and its exact Boolean result Type are retained independently; a conservatively nullable result remains nullable even when its NULL region is empty.
 
-`NewPredicateSummaryFromOutcomes(operand, trueSet, nullSet, source)` is the generalized constructor. It shares both exact outcome sets, checks matching full operand Types and disjointness, and requires an empty NULL region for a Bool! result. NULL results on non-null inputs are supported. Set-query failures return no partial summary; semantic exactness remains the producer's obligation.
+`NewPredicateSummaryFromInputSets(operand, trueSet, nullSet, source)` is the generalized constructor. It shares both exact outcome sets, checks matching full operand Types and disjointness, and requires an empty NULL region for a Bool! result. NULL results on non-null inputs are supported. Set-query failures return no partial summary; semantic exactness remains the producer's obligation.
 
 The compatibility constructor still accepts the legacy representation:
 
 ```text
 NewPredicateSummary(operand, nonNullTrueSet, nullTruth, source)
 
-TrueOutcomeSet = (nonNullTrueSet, nullTruth == True)
-NullOutcomeSet = (empty non-null set, nullTruth == Null)
+TrueInputs = (nonNullTrueSet, nullTruth == True)
+NullInputs = (empty non-null set, nullTruth == Null)
 ```
 
 `nullTruth` is present exactly for nullable operands. Construction checks matching Types and valid null-input truth, including rejection of NULL results under Bool!. The two outcome sets are disjoint by construction: the NULL region has no non-null members and their NULL-input membership bits are mutually exclusive. Semantic exactness remains the producer's obligation.
@@ -21,8 +21,8 @@ The empty non-null region is derived with self-difference, retaining the origina
 
 | Accessor | Meaning |
 | --- | --- |
-| `TrueOutcomeSet()` | Shared exact True region, including NULL input when it produces True. |
-| `NullOutcomeSet()` | Shared exact NULL-result region; empty is known absence of NULL outcomes. |
+| `TrueInputs()` | Shared exact True region, including NULL input when it produces True. |
+| `NullInputs()` | Shared exact NULL-result region; empty is known absence of NULL outcomes. |
 | `TrueSet()` | Compatibility view of the True region's non-null component. |
 | `NullTruth()` | Compatibility result at NULL input, derived from set membership; absent for non-nullable operands. |
 

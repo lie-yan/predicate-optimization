@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/reconstruction"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
@@ -31,9 +31,9 @@ func TestReconstructionPropagatesNullRegionQueryFailure(t *testing.T) {
 	context := must(testfunctions.NewStandardContext())
 	reconstructor := reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context)
 	for _, cause := range []error{value_set.ErrUnsupported, errors.New("NULL-region query failed")} {
-		region := must(outcome_set.NewOutcomeSet(typ, emptyRegionFault{empty, cause}, false))
+		region := must(input_value_set.NewInputValueSet(typ, emptyRegionFault{empty, cause}, false))
 		// Bool? avoids a constructor emptiness check; disjointness of empty sets is known.
-		summary := must(facts.NewPredicateSummaryFromOutcomes(reference(typ), region, region, source))
+		summary := must(facts.NewPredicateSummaryFromInputSets(reference(typ), region, region, source))
 		result, err := reconstructor.Reconstruct(summary)
 		if _, present := result.Get(); present || !errors.Is(err, cause) {
 			t.Fatal("reconstruction hid NULL-region failure or returned a candidate", err)

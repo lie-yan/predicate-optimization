@@ -7,8 +7,8 @@ import (
 	"math"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/internal/function_admission"
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/internal/assertions"
 
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
@@ -206,13 +206,13 @@ func comparisonSummary(operand *expressions.ReferenceExpression, set value_set.V
 	if err != nil {
 		return nil, err
 	}
-	trueSet, err := outcome_set.NewOutcomeSet(operand.Type(), set, false)
+	trueSet, err := input_value_set.NewInputValueSet(operand.Type(), set, false)
 	if err != nil {
 		return nil, err
 	}
-	nullSet, err := outcome_set.NewOutcomeSet(operand.Type(), empty, operand.Type().Nullability() == foundation.MayNull)
+	nullSet, err := input_value_set.NewInputValueSet(operand.Type(), empty, operand.Type().Nullability() == foundation.MayNull)
 	if err != nil {
 		return nil, err
 	}
-	return facts.NewPredicateSummaryFromOutcomes(operand, trueSet, nullSet, source)
+	return facts.NewPredicateSummaryFromInputSets(operand, trueSet, nullSet, source)
 }

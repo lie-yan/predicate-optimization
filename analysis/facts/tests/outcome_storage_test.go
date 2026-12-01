@@ -13,7 +13,7 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-func TestLegacySummaryOutcomeStorage(t *testing.T) {
+func TestLegacySummaryInputSetStorage(t *testing.T) {
 	for _, nullability := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
 		typ := must(types.NewIntType(types.Int64, nullability))
 		operand := reference(typ, "t", "x")
@@ -30,8 +30,8 @@ func TestLegacySummaryOutcomeStorage(t *testing.T) {
 				// Preserve conservative Bool? even when the NULL outcome set is empty.
 				source := boolLiteral(foundation.MayNull, true)
 				summary := must(facts.NewPredicateSummary(operand, set, nullTruth, source))
-				tr, nr := summary.TrueOutcomeSet(), summary.NullOutcomeSet()
-				if tr != summary.TrueOutcomeSet() || nr != summary.NullOutcomeSet() || tr.NonNullValues() != set || summary.TrueSet() != set {
+				tr, nr := summary.TrueInputs(), summary.NullInputs()
+				if tr != summary.TrueInputs() || nr != summary.NullInputs() || tr.NonNullValues() != set || summary.TrueSet() != set {
 					t.Fatal("outcome storage or legacy view lost immutable sharing")
 				}
 				if tr.Type() != typ || nr.Type() != typ || summary.Operand() != operand || summary.Source() != source || summary.Type() != source.Type() {
@@ -66,7 +66,7 @@ func (s differenceFailure) Difference(value_set.ValueSet) (value_set.ValueSet, e
 	return nil, s.cause
 }
 
-func TestLegacySummaryPropagatesOutcomeConstructionFailure(t *testing.T) {
+func TestLegacySummaryPropagatesInputSetConstructionFailure(t *testing.T) {
 	typ := must(types.NewIntType(types.Int64, foundation.NonNull))
 	empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
 	for _, cause := range []error{value_set.ErrUnsupported, errors.New("empty-set construction failed")} {

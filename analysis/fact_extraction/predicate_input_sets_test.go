@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
@@ -16,7 +16,7 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-func requireOutcome[T any](t *testing.T, value T, err error) T {
+func requireInputSetResult[T any](t *testing.T, value T, err error) T {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -24,8 +24,8 @@ func requireOutcome[T any](t *testing.T, value T, err error) T {
 	return value
 }
 
-// outcomeFixture independently assigns False/True/Null to false, true and NULL inputs.
-func outcomeFixture(t *testing.T, typ *types.BoolType, code int) (predicateOutcomes, []foundation.TruthValue) {
+// inputRegionsFixture independently assigns False/True/Null to false, true and NULL inputs.
+func inputRegionsFixture(t *testing.T, typ *types.BoolType, code int) (predicateInputSets, []foundation.TruthValue) {
 	t.Helper()
 	count := 2
 	if typ.Nullability() == foundation.MayNull {
@@ -36,39 +36,39 @@ func outcomeFixture(t *testing.T, typ *types.BoolType, code int) (predicateOutco
 		truths[i] = []foundation.TruthValue{foundation.False, foundation.True, foundation.Null}[code%3]
 		code /= 3
 	}
-	makeSet := func(want foundation.TruthValue) *outcome_set.OutcomeSet {
+	makeSet := func(want foundation.TruthValue) *input_value_set.InputValueSet {
 		var values []valueinterfaces.Value
 		for i := 0; i < 2; i++ {
 			if truths[i] == want {
 				v, err := testbedvalues.NewBool(typ, i == 1)
-				values = append(values, requireOutcome(t, v, err))
+				values = append(values, requireInputSetResult(t, v, err))
 			}
 		}
 		finiteSet, err := finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, values)
-		set := requireOutcome(t, finiteSet, err)
-		result, err := outcome_set.NewOutcomeSet(typ, set, count == 3 && truths[2] == want)
-		return requireOutcome(t, result, err)
+		set := requireInputSetResult(t, finiteSet, err)
+		result, err := input_value_set.NewInputValueSet(typ, set, count == 3 && truths[2] == want)
+		return requireInputSetResult(t, result, err)
 	}
-	return predicateOutcomes{makeSet(foundation.True), makeSet(foundation.Null)}, truths
+	return predicateInputSets{makeSet(foundation.True), makeSet(foundation.Null)}, truths
 }
 
-func assertOutcomeTruths(t *testing.T, p predicateOutcomes, typ *types.BoolType, want []foundation.TruthValue) {
+func assertInputRegionTruths(t *testing.T, p predicateInputSets, typ *types.BoolType, want []foundation.TruthValue) {
 	t.Helper()
 	disjoint, err := p.trueSet.IsDisjointFrom(p.nullSet)
-	if !requireOutcome(t, disjoint, err) {
+	if !requireInputSetResult(t, disjoint, err) {
 		t.Fatal("composed outcomes overlap")
 	}
 	for i, truth := range want {
 		for _, item := range []struct {
-			set   *outcome_set.OutcomeSet
+			set   *input_value_set.InputValueSet
 			truth foundation.TruthValue
 		}{{p.trueSet, foundation.True}, {p.nullSet, foundation.Null}} {
 			contains := item.set.IncludesNull()
 			if i < 2 {
 				v, err := testbedvalues.NewBool(typ, i == 1)
-				value := requireOutcome(t, v, err)
+				value := requireInputSetResult(t, v, err)
 				member, err := item.set.NonNullValues().Contains(value)
-				contains = requireOutcome(t, member, err)
+				contains = requireInputSetResult(t, member, err)
 			}
 			if !item.set.Type().EqualsTo(typ) || contains != (truth == item.truth) {
 				t.Fatalf("input %d: wrong region for truth %v", i, truth)
@@ -77,18 +77,18 @@ func assertOutcomeTruths(t *testing.T, p predicateOutcomes, typ *types.BoolType,
 	}
 }
 
-func TestOutcomeAlgebraExhaustiveTruthAssignments(t *testing.T) {
+func TestInputSetAlgebraExhaustiveTruthAssignments(t *testing.T) {
 	for _, n := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
 		typ, err := types.NewBoolType(n)
-		requireOutcome(t, typ, err)
+		requireInputSetResult(t, typ, err)
 		count := 9
 		if n == foundation.MayNull {
 			count = 27
 		}
 		for a := 0; a < count; a++ {
-			p, pt := outcomeFixture(t, typ, a)
+			p, pt := inputRegionsFixture(t, typ, a)
 			negated, err := p.negate()
-			negated = requireOutcome(t, negated, err)
+			negated = requireInputSetResult(t, negated, err)
 			want := append([]foundation.TruthValue(nil), pt...)
 			for i, truth := range want {
 				switch truth {
@@ -98,9 +98,9 @@ func TestOutcomeAlgebraExhaustiveTruthAssignments(t *testing.T) {
 					want[i] = foundation.True
 				}
 			}
-			assertOutcomeTruths(t, negated, typ, want)
+			assertInputRegionTruths(t, negated, typ, want)
 			for b := 0; b < count; b++ {
-				q, qt := outcomeFixture(t, typ, b)
+				q, qt := inputRegionsFixture(t, typ, b)
 				for _, op := range []foundation.LogicalOperator{foundation.And, foundation.Or} {
 					for i, left := range pt {
 						right := qt[i]
@@ -121,30 +121,30 @@ func TestOutcomeAlgebraExhaustiveTruthAssignments(t *testing.T) {
 						}
 					}
 					result, err := p.combine(op, q)
-					assertOutcomeTruths(t, requireOutcome(t, result, err), typ, want)
-					assertOutcomeTruths(t, p, typ, pt)
-					assertOutcomeTruths(t, q, typ, qt)
+					assertInputRegionTruths(t, requireInputSetResult(t, result, err), typ, want)
+					assertInputRegionTruths(t, p, typ, pt)
+					assertInputRegionTruths(t, q, typ, qt)
 				}
 			}
 		}
 	}
 }
 
-func TestOutcomeSummaryConstruction(t *testing.T) {
+func TestInputSetSummaryConstruction(t *testing.T) {
 	typ, err := types.NewBoolType(foundation.MayNull)
-	requireOutcome(t, typ, err)
+	requireInputSetResult(t, typ, err)
 	id, err := ids.NewColumnID("outcome", "x")
-	column := requireOutcome(t, id, err)
+	column := requireInputSetResult(t, id, err)
 	ref, err := expressions.NewReferenceExpression(column, typ, "x")
-	requireOutcome(t, ref, err)
+	requireInputSetResult(t, ref, err)
 	// Code 2 assigns NULL to non-null false input; direct construction preserves it.
-	p, _ := outcomeFixture(t, typ, 2)
-	if summary, err := facts.NewPredicateSummaryFromOutcomes(ref, p.trueSet, p.nullSet, ref); err != nil || summary.NullOutcomeSet() != p.nullSet {
+	p, _ := inputRegionsFixture(t, typ, 2)
+	if summary, err := facts.NewPredicateSummaryFromInputSets(ref, p.trueSet, p.nullSet, ref); err != nil || summary.NullInputs() != p.nullSet {
 		t.Fatal("generalized summary lost NULL outcomes", err)
 	}
 	// Code 13 assigns True to every input; using it for both regions overlaps.
-	p, _ = outcomeFixture(t, typ, 13)
-	if summary, err := facts.NewPredicateSummaryFromOutcomes(ref, p.trueSet, p.trueSet, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
+	p, _ = inputRegionsFixture(t, typ, 13)
+	if summary, err := facts.NewPredicateSummaryFromInputSets(ref, p.trueSet, p.trueSet, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
 		t.Fatal("constructor admitted overlapping regions", err)
 	}
 	if _, err := p.combine(foundation.Not, p); !errors.Is(err, value_set.ErrInvalidInput) {

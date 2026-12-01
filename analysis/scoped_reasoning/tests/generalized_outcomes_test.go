@@ -5,7 +5,7 @@ import (
 
 	"github.com/lie-yan/predicate-optimization/analysis/fact_extraction"
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/reconstruction"
 	"github.com/lie-yan/predicate-optimization/analysis/scoped_reasoning"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
@@ -19,7 +19,7 @@ import (
 
 // Construct exact summaries for executable NULL-literal expressions that remain
 // unsupported by extraction. Query truth is checked against independent execution.
-func TestGeneralizedOutcomesAcrossQueriesAndReconstruction(t *testing.T) {
+func TestGeneralizedInputSetsAcrossQueriesAndReconstruction(t *testing.T) {
 	context := must(testfunctions.NewStandardContext())
 	extractor := fact_extraction.NewScalarExtractor(testbedvalues.ValueFactory{}, context)
 	reconstructor := reconstruction.NewScalarReconstructor(testbedvalues.ValueFactory{}, context)
@@ -32,13 +32,13 @@ func TestGeneralizedOutcomesAcrossQueriesAndReconstruction(t *testing.T) {
 		empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
 		oneSet := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{one}))
 		others := must(oneSet.Complement())
-		emptyOutcome := must(outcome_set.NewOutcomeSet(typ, empty, false))
-		oneOutcome := must(outcome_set.NewOutcomeSet(typ, oneSet, false))
-		nullAtOne := must(outcome_set.NewOutcomeSet(typ, oneSet, nullable == foundation.MayNull))
-		nullAtOthers := must(outcome_set.NewOutcomeSet(typ, others, nullable == foundation.MayNull))
+		emptyOutcome := must(input_value_set.NewInputValueSet(typ, empty, false))
+		oneOutcome := must(input_value_set.NewInputValueSet(typ, oneSet, false))
+		nullAtOne := must(input_value_set.NewInputValueSet(typ, oneSet, nullable == foundation.MayNull))
+		nullAtOthers := must(input_value_set.NewInputValueSet(typ, others, nullable == foundation.MayNull))
 		for _, tc := range []struct {
 			source expressions.Expression
-			tr, nr *outcome_set.OutcomeSet
+			tr, nr *input_value_set.InputValueSet
 		}{
 			{logical(foundation.Or, eq, nullLiteral), oneOutcome, nullAtOthers},
 			{logical(foundation.And, eq, nullLiteral), emptyOutcome, nullAtOne},
@@ -50,7 +50,7 @@ func TestGeneralizedOutcomesAcrossQueriesAndReconstruction(t *testing.T) {
 					tr = must(must(tr.Union(tc.nr)).Complement())
 				}
 				before := expressions.PrettyPrint(source)
-				summary := must(facts.NewPredicateSummaryFromOutcomes(ref, tr, tc.nr, source))
+				summary := must(facts.NewPredicateSummaryFromInputSets(ref, tr, tc.nr, source))
 				if must(extractor.Extract(source)).Status() != fact_extraction.Unsupported {
 					t.Fatal("generalized storage widened extraction admission")
 				}

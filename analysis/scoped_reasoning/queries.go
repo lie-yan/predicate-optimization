@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/foundation"
 )
@@ -31,9 +31,9 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 	}
 	// Empty inputs were handled first, so subset evidence proves a unique truth.
 	for _, outcome := range []struct {
-		set   *outcome_set.OutcomeSet
+		set   *input_value_set.InputValueSet
 		truth foundation.TruthValue
-	}{{summary.TrueOutcomeSet(), foundation.True}, {summary.NullOutcomeSet(), foundation.Null}} {
+	}{{summary.TrueInputs(), foundation.True}, {summary.NullInputs(), foundation.Null}} {
 		subset, err := region.IsSubsetOf(outcome.set)
 		if err != nil {
 			return absent, err
@@ -45,7 +45,7 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 		}
 	}
 	// False is the complement of both True and NULL, not merely of True.
-	notFalse, err := summary.TrueOutcomeSet().Union(summary.NullOutcomeSet())
+	notFalse, err := summary.TrueInputs().Union(summary.NullInputs())
 	if err != nil {
 		return absent, err
 	}
@@ -84,7 +84,7 @@ func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, conditi
 	}
 
 	// Restriction keeps only true inputs; SQL false and null outcomes do not pass.
-	possible, err := input.InputSet().Intersect(summary.TrueOutcomeSet())
+	possible, err := input.InputSet().Intersect(summary.TrueInputs())
 	if err != nil {
 		return ScopedConclusion{}, err
 	}

@@ -4,7 +4,7 @@ import (
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
 	"github.com/lie-yan/predicate-optimization/analysis/internal/diagnostics"
 
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -58,22 +58,22 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 		return nil, diagnostics.ConstantOnly()
 	}
 	// Lift admitted non-null literals into the common operand universe.
-	var combined predicateOutcomes
+	var combined predicateInputSets
 	for i, summary := range summaries {
-		var child predicateOutcomes
+		var child predicateInputSets
 		var err error
 		if summary != nil {
-			child = predicateOutcomes{summary.TrueOutcomeSet(), summary.NullOutcomeSet()}
+			child = predicateInputSets{summary.TrueInputs(), summary.NullInputs()}
 		} else {
 			empty, createErr := finite.NewEquatableValueSet(e.factory, operand.Type(), nil)
 			if createErr != nil {
 				return nil, createErr
 			}
-			emptyOutcome, createErr := outcome_set.NewOutcomeSet(operand.Type(), empty, false)
+			emptyOutcome, createErr := input_value_set.NewInputValueSet(operand.Type(), empty, false)
 			if createErr != nil {
 				return nil, createErr
 			}
-			child = predicateOutcomes{emptyOutcome, emptyOutcome}
+			child = predicateInputSets{emptyOutcome, emptyOutcome}
 			if truths[i] == foundation.True {
 				child.trueSet, err = emptyOutcome.Complement()
 				if err != nil {
@@ -97,5 +97,5 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 			return nil, err
 		}
 	}
-	return facts.NewPredicateSummaryFromOutcomes(operand, combined.trueSet, combined.nullSet, node)
+	return facts.NewPredicateSummaryFromInputSets(operand, combined.trueSet, combined.nullSet, node)
 }

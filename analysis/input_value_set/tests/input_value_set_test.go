@@ -1,11 +1,11 @@
-package outcome_set_test
+package input_value_set_test
 
 import (
 	"errors"
 	"math"
 	"testing"
 
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -23,7 +23,7 @@ func must[T any](v T, err error) T {
 }
 
 // Bits independently encode membership of false, true and the NULL input.
-func boolSet(typ types.Type, mask int, excluded bool) *outcome_set.OutcomeSet {
+func boolSet(typ types.Type, mask int, excluded bool) *input_value_set.InputValueSet {
 	var values []valueinterfaces.Value
 	for i, v := range []bool{false, true} {
 		if (mask&(1<<i) != 0) != excluded {
@@ -36,10 +36,10 @@ func boolSet(typ types.Type, mask int, excluded bool) *outcome_set.OutcomeSet {
 	} else {
 		set = must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, values))
 	}
-	return must(outcome_set.NewOutcomeSet(typ, set, mask&4 != 0))
+	return must(input_value_set.NewInputValueSet(typ, set, mask&4 != 0))
 }
 
-func checkMask(t *testing.T, set *outcome_set.OutcomeSet, typ types.Type, want int) {
+func checkMask(t *testing.T, set *input_value_set.InputValueSet, typ types.Type, want int) {
 	t.Helper()
 	if !set.Type().EqualsTo(typ) {
 		t.Fatal("full universe Type changed")
@@ -98,8 +98,8 @@ func TestFloatExceptionalValuesAndMixedRepresentations(t *testing.T) {
 		value := func(n float64) valueinterfaces.Value { return must(testbedvalues.NewFloat(typ, n)) }
 		values := []valueinterfaces.Value{value(math.NaN()), value(math.Inf(1)), value(math.Copysign(0, -1))}
 		finiteSet := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, values))
-		left := must(outcome_set.NewOutcomeSet(typ, finiteSet, true))
-		right := must(outcome_set.NewOutcomeSet(typ, must(finiteSet.ToSortedRangeSet()), true))
+		left := must(input_value_set.NewInputValueSet(typ, finiteSet, true))
+		right := must(input_value_set.NewInputValueSet(typ, must(finiteSet.ToSortedRangeSet()), true))
 		if left.Type() != typ || left.NonNullValues() != finiteSet || !must(left.EqualsTo(right)) {
 			t.Fatal("immutable inputs or representation-independent equality lost")
 		}
@@ -131,18 +131,18 @@ func (s typedSet) Type() types.Type { return s.typ }
 func TestConstructionAndFullTypeCompatibility(t *testing.T) {
 	boolean := must(types.NewBoolType(foundation.NonNull))
 	empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, boolean, nil))
-	if _, err := outcome_set.NewOutcomeSet(boolean, empty, true); !errors.Is(err, value_set.ErrInvalidInput) {
+	if _, err := input_value_set.NewInputValueSet(boolean, empty, true); !errors.Is(err, value_set.ErrInvalidInput) {
 		t.Fatal("non-nullable universe admitted NULL")
 	}
-	if _, err := outcome_set.NewOutcomeSet(boolean, typedSet{empty, must(boolean.WithNullability(foundation.MayNull))}, false); !errors.Is(err, value_set.ErrIncompatibleTypes) {
+	if _, err := input_value_set.NewInputValueSet(boolean, typedSet{empty, must(boolean.WithNullability(foundation.MayNull))}, false); !errors.Is(err, value_set.ErrIncompatibleTypes) {
 		t.Fatal("nullable underlying ValueSet Type admitted")
 	}
 	integer := must(types.NewIntType(types.Int64, foundation.NonNull))
-	if _, err := outcome_set.NewOutcomeSet(integer, empty, false); !errors.Is(err, value_set.ErrIncompatibleTypes) {
+	if _, err := input_value_set.NewInputValueSet(integer, empty, false); !errors.Is(err, value_set.ErrIncompatibleTypes) {
 		t.Fatal("different non-null Type admitted")
 	}
 	array := must(types.NewArrayType(integer, foundation.NonNull))
-	if _, err := outcome_set.NewOutcomeSet(array, typedSet{empty, array}, false); !errors.Is(err, value_set.ErrUnsupported) {
+	if _, err := input_value_set.NewInputValueSet(array, typedSet{empty, array}, false); !errors.Is(err, value_set.ErrUnsupported) {
 		t.Fatal("composite universe admitted")
 	}
 	bound := uint64(8)
@@ -152,7 +152,7 @@ func TestConstructionAndFullTypeCompatibility(t *testing.T) {
 		must(types.NewVarCharType(&bound, foundation.MayNull)),
 	} {
 		values := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
-		set := must(outcome_set.NewOutcomeSet(typ, values, false))
+		set := must(input_value_set.NewInputValueSet(typ, values, false))
 		if set.Type() != typ || set.NonNullValues() != values {
 			t.Fatal("stored Type lost identity, width, bounds or universe nullability")
 		}
@@ -166,14 +166,14 @@ func TestConstructionAndFullTypeCompatibility(t *testing.T) {
 		{integer, must(types.NewIntType(types.Int32, foundation.NonNull))},
 		{must(types.NewVarCharType(nil, foundation.NonNull)), must(types.NewVarCharType(&bound, foundation.NonNull))},
 	} {
-		left := must(outcome_set.NewOutcomeSet(pair[0], must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, pair[0], nil)), false))
-		right := must(outcome_set.NewOutcomeSet(pair[1], must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, pair[1], nil)), false))
-		for _, op := range []func(*outcome_set.OutcomeSet) (*outcome_set.OutcomeSet, error){left.Union, left.Intersect, left.Difference} {
+		left := must(input_value_set.NewInputValueSet(pair[0], must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, pair[0], nil)), false))
+		right := must(input_value_set.NewInputValueSet(pair[1], must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, pair[1], nil)), false))
+		for _, op := range []func(*input_value_set.InputValueSet) (*input_value_set.InputValueSet, error){left.Union, left.Intersect, left.Difference} {
 			if result, err := op(right); result != nil || !errors.Is(err, value_set.ErrIncompatibleTypes) {
 				t.Fatal("binary operation accepted incompatible full Types")
 			}
 		}
-		for _, query := range []func(*outcome_set.OutcomeSet) (bool, error){left.EqualsTo, left.IsSubsetOf, left.IsDisjointFrom} {
+		for _, query := range []func(*input_value_set.InputValueSet) (bool, error){left.EqualsTo, left.IsSubsetOf, left.IsDisjointFrom} {
 			if result, err := query(right); result || !errors.Is(err, value_set.ErrIncompatibleTypes) {
 				t.Fatal("binary query accepted incompatible full Types")
 			}
@@ -201,15 +201,15 @@ func TestUnderlyingFailuresAreNotTruthValues(t *testing.T) {
 	empty := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, nil))
 	for _, failure := range []error{value_set.ErrUnsupported, errors.New("injected set failure")} {
 		for _, includesNull := range []bool{false, true} {
-			left := must(outcome_set.NewOutcomeSet(typ, failingSet{empty, failure}, includesNull))
+			left := must(input_value_set.NewInputValueSet(typ, failingSet{empty, failure}, includesNull))
 			for _, otherNull := range []bool{false, true} {
-				right := must(outcome_set.NewOutcomeSet(typ, empty, otherNull))
-				for _, op := range []func(*outcome_set.OutcomeSet) (*outcome_set.OutcomeSet, error){left.Union, left.Intersect, left.Difference} {
+				right := must(input_value_set.NewInputValueSet(typ, empty, otherNull))
+				for _, op := range []func(*input_value_set.InputValueSet) (*input_value_set.InputValueSet, error){left.Union, left.Intersect, left.Difference} {
 					if result, err := op(right); result != nil || !errors.Is(err, failure) {
 						t.Fatal("operation lost underlying error or returned partial set")
 					}
 				}
-				for _, query := range []func(*outcome_set.OutcomeSet) (bool, error){left.EqualsTo, left.IsSubsetOf, left.IsDisjointFrom} {
+				for _, query := range []func(*input_value_set.InputValueSet) (bool, error){left.EqualsTo, left.IsSubsetOf, left.IsDisjointFrom} {
 					if result, err := query(right); result || !errors.Is(err, failure) {
 						t.Fatal("NULL membership hid a query failure")
 					}
@@ -231,24 +231,24 @@ func TestPreconditions(t *testing.T) {
 	typ := must(types.NewBoolType(foundation.NonNull))
 	valid := boolSet(typ, 0, false)
 	var calls []func()
-	for _, bad := range []*outcome_set.OutcomeSet{nil, {}} {
+	for _, bad := range []*input_value_set.InputValueSet{nil, {}} {
 		calls = append(calls,
 			func() { bad.Type() }, func() { bad.NonNullValues() }, func() { bad.IncludesNull() },
 			func() { _, _ = bad.Complement() }, func() { _, _ = bad.IsEmpty() }, func() { _, _ = bad.IsUniversal() },
 		)
-		for _, op := range []func(*outcome_set.OutcomeSet) (*outcome_set.OutcomeSet, error){valid.Union, valid.Intersect, valid.Difference} {
+		for _, op := range []func(*input_value_set.InputValueSet) (*input_value_set.InputValueSet, error){valid.Union, valid.Intersect, valid.Difference} {
 			calls = append(calls, func() { _, _ = op(bad) })
 		}
-		for _, query := range []func(*outcome_set.OutcomeSet) (bool, error){valid.EqualsTo, valid.IsSubsetOf, valid.IsDisjointFrom} {
+		for _, query := range []func(*input_value_set.InputValueSet) (bool, error){valid.EqualsTo, valid.IsSubsetOf, valid.IsDisjointFrom} {
 			calls = append(calls, func() { _, _ = query(bad) })
 		}
 	}
 	if assertions.Enabled {
 		calls = append(calls,
-			func() { _, _ = outcome_set.NewOutcomeSet(nil, valid.NonNullValues(), false) },
-			func() { _, _ = outcome_set.NewOutcomeSet((*types.BoolType)(nil), valid.NonNullValues(), false) },
-			func() { _, _ = outcome_set.NewOutcomeSet(typ, nil, false) },
-			func() { _, _ = outcome_set.NewOutcomeSet(typ, (*finite.EquatableValueSet)(nil), false) },
+			func() { _, _ = input_value_set.NewInputValueSet(nil, valid.NonNullValues(), false) },
+			func() { _, _ = input_value_set.NewInputValueSet((*types.BoolType)(nil), valid.NonNullValues(), false) },
+			func() { _, _ = input_value_set.NewInputValueSet(typ, nil, false) },
+			func() { _, _ = input_value_set.NewInputValueSet(typ, (*finite.EquatableValueSet)(nil), false) },
 		)
 	}
 	for i, call := range calls {

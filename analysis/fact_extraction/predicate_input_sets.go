@@ -3,22 +3,22 @@ package fact_extraction
 import (
 	"fmt"
 
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/foundation"
 )
 
-// predicateOutcomes holds exact disjoint regions over one operand universe.
+// predicateInputSets holds exact disjoint regions over one operand universe.
 // Producers establish exactness; logical composition preserves it.
-type predicateOutcomes struct {
+type predicateInputSets struct {
 	// Inputs producing True, including NULL when applicable.
-	trueSet *outcome_set.OutcomeSet
+	trueSet *input_value_set.InputValueSet
 	// Inputs producing NULL, potentially including non-null inputs.
-	nullSet *outcome_set.OutcomeSet
+	nullSet *input_value_set.InputValueSet
 }
 
-// falseSet excludes both True and NULL inputs from the full universe.
-func (p predicateOutcomes) falseSet() (*outcome_set.OutcomeSet, error) {
+// falseInputs excludes both True and NULL inputs from the full universe.
+func (p predicateInputSets) falseInputs() (*input_value_set.InputValueSet, error) {
 	notFalse, err := p.trueSet.Union(p.nullSet)
 	if err != nil {
 		return nil, err
@@ -27,18 +27,18 @@ func (p predicateOutcomes) falseSet() (*outcome_set.OutcomeSet, error) {
 }
 
 // negate exchanges True and False while retaining the NULL region.
-func (p predicateOutcomes) negate() (predicateOutcomes, error) {
-	falseSet, err := p.falseSet()
+func (p predicateInputSets) negate() (predicateInputSets, error) {
+	falseSet, err := p.falseInputs()
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
-	return predicateOutcomes{falseSet, p.nullSet}, nil
+	return predicateInputSets{falseSet, p.nullSet}, nil
 }
 
 // combine applies three-valued AND/OR to exact same-operand outcomes.
 // NULL-producing inputs are excluded when the other operand absorbs the result.
-func (p predicateOutcomes) combine(operator foundation.LogicalOperator, q predicateOutcomes) (predicateOutcomes, error) {
-	var trueSet, pNeutral, qNeutral *outcome_set.OutcomeSet
+func (p predicateInputSets) combine(operator foundation.LogicalOperator, q predicateInputSets) (predicateInputSets, error) {
+	var trueSet, pNeutral, qNeutral *input_value_set.InputValueSet
 	var err error
 	switch operator {
 	case foundation.And:
@@ -47,34 +47,34 @@ func (p predicateOutcomes) combine(operator foundation.LogicalOperator, q predic
 	case foundation.Or:
 		trueSet, err = p.trueSet.Union(q.trueSet)
 		if err == nil {
-			pNeutral, err = p.falseSet()
+			pNeutral, err = p.falseInputs()
 		}
 		if err == nil {
-			qNeutral, err = q.falseSet()
+			qNeutral, err = q.falseInputs()
 		}
 	default:
-		return predicateOutcomes{}, fmt.Errorf("%w: expected AND or OR outcome composition", value_set.ErrInvalidInput)
+		return predicateInputSets{}, fmt.Errorf("%w: expected AND or OR outcome composition", value_set.ErrInvalidInput)
 	}
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
 	// AND: (N(p) ∩ (T(q) ∪ N(q))) ∪ (N(q) ∩ T(p)).
 	// OR uses the same equation with False in place of True.
 	qAllowsNull, err := qNeutral.Union(q.nullSet)
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
 	leftNull, err := p.nullSet.Intersect(qAllowsNull)
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
 	rightNull, err := q.nullSet.Intersect(pNeutral)
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
 	nullSet, err := leftNull.Union(rightNull)
 	if err != nil {
-		return predicateOutcomes{}, err
+		return predicateInputSets{}, err
 	}
-	return predicateOutcomes{trueSet, nullSet}, nil
+	return predicateInputSets{trueSet, nullSet}, nil
 }

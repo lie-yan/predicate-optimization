@@ -8,14 +8,14 @@ The package supports discrete inclusion/exclusion sets represented by `Equatable
 
 The summary producer establishes valid immutable source input and the exactness of its facts; expressions/utils.ValidateForOptimization can establish graph validity at entry. Reconstruct does not revalidate the source graph. It resolves and checks new target invocations, uses checked construction and retains its NULL/Type admission gates. A successful candidate is valid and equivalent under those contracts; size/cost acceptance remains the caller's decision. Introducing new identities must preserve surrounding canonical key/Type associations.
 
-Generalized summaries can produce NULL on non-null operand inputs. `Reconstruct` first proves that `NullOutcomeSet().NonNullValues()` is empty. Otherwise it returns absence so the caller retains the source. A failed emptiness query propagates as an error. The existing reconstruction algorithm and its legacy views are used only after this check; no generalized reconstruction forms are introduced.
+Generalized summaries can produce NULL on non-null operand inputs. `Reconstruct` first proves that `NullInputs().NonNullValues()` is empty. Otherwise it returns absence so the caller retains the source. A failed emptiness query propagates as an error. The existing reconstruction algorithm and its legacy views are used only after this check; no generalized reconstruction forms are introduced.
 
 ## Inputs, output and responsibilities
 
 | Input | Information used |
 | --- | --- |
 | `PredicateSummary.Operand()` | The shared reference expression and its full declared Type. |
-| `PredicateSummary.NullOutcomeSet()` | Its non-null component must be empty before legacy reconstruction can proceed. |
+| `PredicateSummary.NullInputs()` | Its non-null component must be empty before legacy reconstruction can proceed. |
 | `PredicateSummary.TrueSet()` | Non-null True inputs; other non-null inputs are False only after the NULL-region gate passes. |
 | `PredicateSummary.NullTruth()` | The predicate's result at NULL input, present exactly when the operand is nullable. |
 | `PredicateSummary.Type()` | The Boolean result Type the candidate must preserve, including nullability. |

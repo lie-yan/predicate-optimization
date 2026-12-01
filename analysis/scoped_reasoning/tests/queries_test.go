@@ -354,7 +354,7 @@ func (s *derivationFailure) Complement() (value_set.ValueSet, error) {
 	return s.ValueSet.Complement()
 }
 
-func TestFalseOutcomeDerivationFailures(t *testing.T) {
+func TestFalseInputsDerivationFailures(t *testing.T) {
 	context := must(testfunctions.NewStandardContext())
 	typ := must(types.NewIntType(types.Int64, foundation.NonNull))
 	ref := reference(typ)

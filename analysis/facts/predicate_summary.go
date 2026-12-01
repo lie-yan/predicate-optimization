@@ -5,7 +5,7 @@ package facts
 import (
 	"fmt"
 
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -21,20 +21,20 @@ type PredicateSummary struct {
 	// operand identifies the referenced input whose values the summary constrains.
 	operand *expressions.ReferenceExpression
 	// trueSet contains all operand inputs producing True, including NULL when applicable.
-	trueSet *outcome_set.OutcomeSet
+	trueSet *input_value_set.InputValueSet
 	// nullSet contains all operand inputs producing NULL, including non-null inputs.
-	nullSet *outcome_set.OutcomeSet
+	nullSet *input_value_set.InputValueSet
 	// resultType preserves the source predicate's Boolean type, including its declared nullability.
 	resultType *types.BoolType
 	// source retains the original predicate expression described by this summary.
 	source expressions.Expression
 }
 
-// NewPredicateSummaryFromOutcomes shares exact True and NULL input regions.
+// NewPredicateSummaryFromInputSets shares exact True and NULL input regions.
 // Both must match the operand's full Type and be disjoint. A Bool! source requires
 // an empty NULL region; Bool? may have one. Set errors propagate without a summary.
 // Inputs must be constructed and immutable; semantic exactness belongs to the producer.
-func NewPredicateSummaryFromOutcomes(operand *expressions.ReferenceExpression, trueSet, nullSet *outcome_set.OutcomeSet, source expressions.Expression) (*PredicateSummary, error) {
+func NewPredicateSummaryFromInputSets(operand *expressions.ReferenceExpression, trueSet, nullSet *input_value_set.InputValueSet, source expressions.Expression) (*PredicateSummary, error) {
 	assertions.NotNilPointer(operand)
 	assertions.NotNil(source)
 	resultType, ok := source.Type().(*types.BoolType)
@@ -103,11 +103,11 @@ func NewPredicateSummary(operand *expressions.ReferenceExpression, trueSet value
 	if err != nil {
 		return nil, err
 	}
-	trueOutcome, err := outcome_set.NewOutcomeSet(operand.Type(), trueSet, present && truth == foundation.True)
+	trueOutcome, err := input_value_set.NewInputValueSet(operand.Type(), trueSet, present && truth == foundation.True)
 	if err != nil {
 		return nil, err
 	}
-	nullOutcome, err := outcome_set.NewOutcomeSet(operand.Type(), empty, present && truth == foundation.Null)
+	nullOutcome, err := input_value_set.NewInputValueSet(operand.Type(), empty, present && truth == foundation.Null)
 	if err != nil {
 		return nil, err
 	}
@@ -122,19 +122,19 @@ func (s *PredicateSummary) Operand() *expressions.ReferenceExpression {
 	return s.operand
 }
 
-// TrueOutcomeSet returns the exact True region over the full operand universe.
-func (s *PredicateSummary) TrueOutcomeSet() *outcome_set.OutcomeSet {
+// TrueInputs returns the exact inputs for which the predicate is True.
+func (s *PredicateSummary) TrueInputs() *input_value_set.InputValueSet {
 	s.assertConstructed()
 	return s.trueSet
 }
 
-// NullOutcomeSet returns the exact NULL-result region, not an unknown analysis.
-func (s *PredicateSummary) NullOutcomeSet() *outcome_set.OutcomeSet {
+// NullInputs returns the exact inputs for which the predicate is NULL.
+func (s *PredicateSummary) NullInputs() *input_value_set.InputValueSet {
 	s.assertConstructed()
 	return s.nullSet
 }
 
-// TrueSet is the legacy non-null True region; use TrueOutcomeSet for full inputs.
+// TrueSet is the legacy non-null True region; use TrueInputs for full inputs.
 func (s *PredicateSummary) TrueSet() value_set.ValueSet {
 	s.assertConstructed()
 	return s.trueSet.NonNullValues()

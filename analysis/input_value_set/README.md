@@ -1,6 +1,6 @@
-# Scalar outcome sets
+# Scalar input value sets
 
-`OutcomeSet` represents a set of inputs in a full scalar Type's universe. It stores the immutable full universe Type, the non-null ValueSet and NULL-input membership. The full Type may be nullable while ValueSet.Type() is always non-nullable. Its accessors are:
+`InputValueSet` represents a set of inputs in a full scalar Type's universe. In a predicate summary, the True and NULL sets are preimages of those predicate results; contextual domains can use the same type for possible inputs. It stores the immutable full universe Type, the non-null ValueSet and NULL-input membership. The full Type may be nullable while ValueSet.Type() is always non-nullable. Its accessors are:
 
 - `Type()`: the shared full declared universe Type, including nullability.
 - `NonNullValues()`: an existing immutable `value_set.ValueSet` with outer nullability removed.
@@ -10,7 +10,7 @@ NULL membership is not a predicate truth value. For nullable x, the null-set of 
 
 ## Construction and operations
 
-Use `NewOutcomeSet(typ, values, includesNull)`. Boolean, integer, float and VARCHAR universes are supported. The non-null set must have a matching Type, and a non-nullable universe cannot include NULL. The Type and ValueSet are shared under the existing immutability contracts. Universe nullability is distinct from NULL membership: complement of a nullable set that excludes NULL must include NULL. Zero values and nil receivers are invalid; nil constructor inputs follow the repository's assertion convention.
+Use `NewInputValueSet(typ, values, includesNull)`. Boolean, integer, float and VARCHAR universes are supported. The non-null set must have a matching Type, and a non-nullable universe cannot include NULL. The Type and ValueSet are shared under the existing immutability contracts. Universe nullability is distinct from NULL membership: complement of a nullable set that excludes NULL must include NULL. Zero values and nil receivers are invalid; nil constructor inputs follow the repository's assertion convention.
 
 Union, intersection and difference combine non-null regions through `ValueSet` and combine NULL membership as OR, AND and `left && !right`. Complement uses the full declared universe: its NULL bit is `Type is nullable && !IncludesNull`. Use `domain.Difference(set)` when complementing relative to contextual inputs.
 

@@ -139,8 +139,8 @@ func TestPredicateSummaryPreconditions(t *testing.T) {
 	for _, bad := range []*facts.PredicateSummary{nil, {}} {
 		expectAssertion(t, func() { bad.Operand() })
 		expectAssertion(t, func() { bad.TrueSet() })
-		expectAssertion(t, func() { bad.TrueOutcomeSet() })
-		expectAssertion(t, func() { bad.NullOutcomeSet() })
+		expectAssertion(t, func() { bad.TrueInputs() })
+		expectAssertion(t, func() { bad.NullInputs() })
 		expectAssertion(t, func() { bad.NullTruth() })
 		expectAssertion(t, func() { bad.Type() })
 		expectAssertion(t, func() { bad.Source() })

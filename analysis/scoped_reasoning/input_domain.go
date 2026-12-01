@@ -3,7 +3,7 @@ package scoped_reasoning
 import (
 	"fmt"
 
-	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
+	"github.com/lie-yan/predicate-optimization/analysis/input_value_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
@@ -19,12 +19,12 @@ type InputDomain struct {
 	// Shared reference retaining its full declared Type.
 	operand *expressions.ReferenceExpression
 	// Possible inputs, including NULL membership; Type matches operand.Type().
-	inputSet *outcome_set.OutcomeSet
+	inputSet *input_value_set.InputValueSet
 	// Owned, deduplicated dependencies in first-occurrence order.
 	premises []*Premise
 }
 
-// NewInputDomain converts legacy value/null inputs to a full OutcomeSet.
+// NewInputDomain converts legacy value/null inputs to a full InputValueSet.
 // Values must match the operand's non-null Type; NULL requires a nullable operand.
 // Empty and null-only regions are valid. Premises must share scope and are copied
 // and deduplicated by identity. The caller supplies sound inputs and all dependencies.
@@ -39,7 +39,7 @@ func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, poss
 	if nullPossible && operand.Type().Nullability() != foundation.MayNull {
 		return nil, fmt.Errorf("scoped_reasoning: non-nullable operand cannot admit null input")
 	}
-	region, err := outcome_set.NewOutcomeSet(operand.Type(), possibleValues, nullPossible)
+	region, err := input_value_set.NewInputValueSet(operand.Type(), possibleValues, nullPossible)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, poss
 
 // newInputDomain shares region after checking its full Type against operand.
 // It owns the premise slice and rejects foreign scopes without inferring facts.
-func newInputDomain(scope *Scope, operand *expressions.ReferenceExpression, region *outcome_set.OutcomeSet, premises []*Premise) (*InputDomain, error) {
+func newInputDomain(scope *Scope, operand *expressions.ReferenceExpression, region *input_value_set.InputValueSet, premises []*Premise) (*InputDomain, error) {
 	scope.assertConstructed()
 	assertions.NotNilPointer(operand)
 	if !operand.Type().EqualsTo(region.Type()) {
@@ -79,7 +79,7 @@ func (d *InputDomain) Operand() *expressions.ReferenceExpression {
 }
 
 // InputSet returns the shared full input region; it may overapproximate runtime inputs.
-func (d *InputDomain) InputSet() *outcome_set.OutcomeSet {
+func (d *InputDomain) InputSet() *input_value_set.InputValueSet {
 	d.assertConstructed()
 	return d.inputSet
 }

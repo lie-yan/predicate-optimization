@@ -4,7 +4,24 @@ Package `scoped_reasoning` records **where an assumption applies** and **which r
 
 The package comment and exported declarations provide Go API documentation. This README explains their relationships and intended use.
 
-`NewInputDomain(scope, operand, region, premises)` shares an `InputValueSet` matching the operand's full declared Type and copies its premise dependencies. `InputSet()` exposes this complete contextual region; its `NonNullValues()` and `IncludesNull()` describe membership. Restriction queries retain the computed region directly. Neither representation nor construction establishes the soundness of contextual assumptions.
+`NewInputDomainWithAssumptions(scope, operand, region, assumptions)` shares an `InputValueSet` matching the operand's full declared Type and copies labeled dependencies. `NewInputDomain(scope, operand, region, premises)` remains a True-only convenience: every supplied occurrence becomes an explicit True assumption. `InputSet()` exposes the complete contextual region. Neither constructor proves that its inputs or dependencies are sound.
+
+`OutcomeAssumption` associates a registered `Premise` with True, False or Null. Construct one with `NewOutcomeAssumption(premise, outcome)`. Its equality includes both occurrence identity and outcome; registration alone asserts no result. Domains and conclusions expose owned slices through `Assumptions()`, whose immutable entries expose `Premise()`, `Outcome()` and `Scope()`. The former unlabeled `Premises()` view is removed, so consumers cannot silently discard branch labels.
+
+Construction deduplicates the same occurrence/outcome in first-occurrence order, rejects conflicting outcomes for one occurrence and rejects foreign scopes. Equal expressions registered separately remain distinct occurrences. Nil/zero assumptions assert; invalid truth labels return `ErrInvalidInput`. Even a NULL assumption on a Bool! predicate is representable: its exact NULL restriction is unreachable.
+
+`RestrictToOutcome(summary, input, condition, outcome)` selects T, N or F = U − (T ∪ N), intersects it with the full input region, and appends the labeled condition. Both reachable and unreachable conclusions retain inherited labels and the selected outcome. Errors from False-region derivation, intersection or emptiness propagate. `RestrictToTrue` delegates with True and preserves its existing query behavior.
+
+Derive alternative branches independently from the original domain:
+
+```go
+trueBranch, err := scoped.RestrictToOutcome(summary, original, occurrence, foundation.True)
+// Handle err before using trueBranch.
+nullBranch, err := scoped.RestrictToOutcome(summary, original, occurrence, foundation.Null)
+// Handle err before using nullBranch.
+```
+
+Do not derive the NULL branch from the True restriction: their assumptions conflict. `ProveTruth` retains exact outcome labels and the original domain association. The contextual engine still accepts only a guard=True dependency on its own domain; nullable guard selection and whole-region rewriting are unchanged. In the True-only examples below, a dependency written as P means the explicit assumption P=True.
 
 ## Concepts and relationships
 
@@ -80,7 +97,7 @@ flowchart BT
     C["<b>ScopedConclusion</b><br/>Immutable conditional evidence"]
     Q["<b>Summary()</b><br/>Exact predicate being analyzed"]
     D["<b>InputDomain()</b><br/>Original possible inputs"]
-    P["<b>Premises()</b><br/>Dependencies of the conclusion"]
+    P["<b>Assumptions()</b><br/>Dependencies of the conclusion"]
     K["<b>Kind()</b><br/>Selects the result variant"]
     T["<b>KnownTruth</b><br/>Truth() contains True, False or Null"]
     R["<b>RestrictedDomain</b><br/>RestrictedDomain() contains a new domain"]
@@ -112,7 +129,8 @@ The package functions in [queries.go](queries.go) consume an exact `facts.Predic
 | Query | Question answered | Dependencies |
 | --- | --- | --- |
 | `ProveTruth(summary, input)` | Does this predicate have a uniform result over the possible inputs? | All input premises. |
-| `RestrictToTrue(summary, input, condition)` | Which possible inputs remain if this predicate is required to be true? | All input premises plus the condition occurrence. |
+| `RestrictToOutcome(summary, input, condition, outcome)` | Which inputs remain for the selected result? | Inherited assumptions plus condition=outcome. |
+| `RestrictToTrue(summary, input, condition)` | Which inputs remain when the predicate is True? | Inherited assumptions plus condition=True. |
 
 `ProveTruth` returns `(foundation.Optional[ScopedConclusion], error)`; `RestrictToTrue` returns `(ScopedConclusion, error)`. There are four distinct situations:
 
@@ -270,7 +288,7 @@ Each `Scope` registers its own premise occurrences. `InputDomain` rejects premis
 
 The private records in [premise.go](premise.go) and [scope.go](scope.go) make identity checks simple pointer comparisons. They avoid requiring expressions or caller-provided column IDs to be comparable Go map keys. The `marker byte` makes the scope identity allocation nonzero-sized: Go permits pointers to distinct zero-sized variables to compare equal.
 
-Tokens are shared as immutable objects. Their identity is independent of expression equality and value-set compatibility. `InputDomain` copies its dependency slice, deduplicates entries by premise identity in first-occurrence order and returns a fresh slice from `Premises()`.
+Tokens are shared as immutable objects. Their identity is independent of expression equality and value-set compatibility. `InputDomain` copies its dependency slice, deduplicates entries by occurrence identity and outcome in first-occurrence order and returns a fresh slice from `Assumptions()`.
 
 ## Construction contracts and proof responsibility
 

@@ -159,7 +159,7 @@ func TestCleanupLogicalChangedChildrenAndEvidence(t *testing.T) {
 	step := must(a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1}}, original, rebuilt, candidate, foundation.Optional[scoped_reasoning.ScopedConclusion]{}))
 	result := engine.NewRewriteResult(candidate, append(proven.Steps(), step))
 	proof, ok := result.Steps()[0].Conclusion.Get()
-	if len(result.Steps()) != 2 || !ok || !proof.Premises()[0].EqualsTo(a.Premise()) {
+	if len(result.Steps()) != 2 || !ok || !proof.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("cleanup dropped earlier dependency")
 	}
 	// A refused cleanup still permits rebuilding with already-justified children.

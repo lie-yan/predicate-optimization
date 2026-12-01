@@ -44,7 +44,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	if !substitution.Path.EqualsTo(engine.OccurrencePath{1, 0}) || substitution.Source != target || substitution.Before != target || substitution.After != falseLiteral {
 		t.Fatal("step lost association or retained caller path")
 	}
-	if p, present := substitution.Conclusion.Get(); !present || !p.Premises()[0].EqualsTo(a.Premise()) {
+	if p, present := substitution.Conclusion.Get(); !present || !p.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("step lost guard dependency")
 	}
 
@@ -63,7 +63,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	if len(result.Steps()) != 2 {
 		t.Fatal("cleanup lost earlier substitution evidence")
 	}
-	if p, _ := result.Steps()[0].Conclusion.Get(); !p.Premises()[0].EqualsTo(a.Premise()) {
+	if p, _ := result.Steps()[0].Conclusion.Get(); !p.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("disappearing target syntax lost premise")
 	}
 }
@@ -159,5 +159,23 @@ func TestRewriteStepProtectsGuardAndCleanupShape(t *testing.T) {
 	changedForm := guardLogical(foundation.Or, target, target)
 	if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1}}, source, changedForm, target, absent); !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("changed logical form before cleanup accepted", err)
+	}
+}
+
+func TestRewriteStepRejectsAlternativeOutcomeDomain(t *testing.T) {
+	a, target, proof := stepFixture(t)
+	replacement := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, target.Type().(*types.BoolType), foundation.False))
+	for _, outcome := range []foundation.TruthValue{foundation.False, foundation.Null} {
+		// Even identical possible inputs and occurrence identity cannot substitute
+		// for the attempt's guard-True domain and labeled dependency.
+		assumption := must(scoped_reasoning.NewOutcomeAssumption(a.Premise(), outcome))
+		alternative := must(scoped_reasoning.NewInputDomainWithAssumptions(a.Scope(), a.Input().Operand(), a.Input().InputSet(), []*scoped_reasoning.OutcomeAssumption{assumption}))
+		otherProof, present := must(scoped_reasoning.ProveTruth(proof.Summary(), alternative)).Get()
+		if !present || otherProof.Assumptions()[0].Outcome() != outcome {
+			t.Fatal("alternative proof lost its label")
+		}
+		if _, err := a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}, target, target, replacement, foundation.Some(otherProof)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
+			t.Fatal("alternative branch proof accepted", err)
+		}
 	}
 }

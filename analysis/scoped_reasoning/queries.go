@@ -19,7 +19,7 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 	if err := checkOperand(summary, input); err != nil {
 		return absent, err
 	}
-	conclusion := ScopedConclusion{summary: summary, input: input, premises: input.Premises()}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.Assumptions()}
 	region := input.InputSet()
 	empty, err := region.IsEmpty()
 	if err != nil {
@@ -65,13 +65,17 @@ func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation
 	return foundation.Some(conclusion), nil
 }
 
-// RestrictToTrue intersects the full input region with the predicate's True region.
-// condition must identify a same-scope occurrence equal to the summary source;
-// the caller binds it to the retained occurrence. Success yields RestrictedDomain
-// or Unreachable, retaining input dependencies and condition even for empty or
-// unchanged regions. Association and set-operation errors propagate. The result
-// is conditional analysis, not rewrite authorization.
+// RestrictToTrue is the True-outcome convenience wrapper for RestrictToOutcome.
 func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, condition *Premise) (ScopedConclusion, error) {
+	return RestrictToOutcome(summary, input, condition, foundation.True)
+}
+
+// RestrictToOutcome intersects inputs with the exact region for the selected result.
+// It retains inherited assumptions and adds this occurrence/outcome dependency, even
+// when unreachable. Derive alternative outcomes independently from the original input.
+// The condition must belong to the input scope and match the summary source.
+// Invalid associations, conflicting assumptions and set-operation failures return errors.
+func RestrictToOutcome(summary *facts.PredicateSummary, input *InputDomain, condition *Premise, outcome foundation.TruthValue) (ScopedConclusion, error) {
 	if err := checkOperand(summary, input); err != nil {
 		return ScopedConclusion{}, err
 	}
@@ -83,17 +87,35 @@ func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, conditi
 		return ScopedConclusion{}, fmt.Errorf("%w: condition premise must match the summary source", value_set.ErrInvalidInput)
 	}
 
-	// Restriction keeps only true inputs; SQL false and null outcomes do not pass.
-	possible, err := input.InputSet().Intersect(summary.TrueSet())
+	assumption, err := NewOutcomeAssumption(condition, outcome)
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
-	premises := append(input.Premises(), condition)
-	restricted, err := NewInputDomain(input.Scope(), input.Operand(), possible, premises)
+	var selected *input_value_set.InputValueSet
+	switch outcome {
+	case foundation.True:
+		selected = summary.TrueSet()
+	case foundation.Null:
+		selected = summary.NullSet()
+	case foundation.False:
+		selected, err = summary.TrueSet().Union(summary.NullSet())
+		if err == nil {
+			selected, err = selected.Complement()
+		}
+	}
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
-	conclusion := ScopedConclusion{summary: summary, input: input, premises: restricted.Premises()}
+	possible, err := input.InputSet().Intersect(selected)
+	if err != nil {
+		return ScopedConclusion{}, err
+	}
+	assumptions := append(input.Assumptions(), assumption)
+	restricted, err := NewInputDomainWithAssumptions(input.Scope(), input.Operand(), possible, assumptions)
+	if err != nil {
+		return ScopedConclusion{}, err
+	}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: restricted.Assumptions()}
 	empty, err := possible.IsEmpty()
 	if err != nil {
 		return ScopedConclusion{}, err

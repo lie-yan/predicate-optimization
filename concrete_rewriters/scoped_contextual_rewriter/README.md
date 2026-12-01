@@ -628,3 +628,7 @@ The debug tag enables the shared nil-precondition assertions. `make check` runs 
 ## Limitations
 
 General optimizer orchestration, bounded-work fallback, and live Milvus compatibility validation remain open. Apply array normalization and grouping as separate passes when their admission contracts hold.
+
+### Outcome-labeled dependencies
+
+Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Scoped `RestrictToOutcome` is available for independent alternative branches, but public selection and acceptance still require declared Bool! guards. This representation change does not enable nullable guard rewrites.

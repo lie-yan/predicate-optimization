@@ -77,6 +77,7 @@ func TestGeneralizedInputSetsAcrossQueriesAndReconstruction(t *testing.T) {
 					}
 					domain := must(scoped_reasoning.NewInputDomain(scope, ref, must(input_value_set.NewInputValueSet(ref.Type(), values, mask&4 != 0)), nil))
 					checkQueries(t, context, summary, domain, premise, inputs)
+					checkOutcomeRestrictions(t, context, summary, domain, premise, inputs)
 				}
 				if expressions.PrettyPrint(source) != before {
 					t.Fatal("analysis mutated generalized source")

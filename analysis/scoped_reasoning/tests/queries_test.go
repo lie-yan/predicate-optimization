@@ -84,7 +84,7 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 		if proof.Summary() != summary || proof.InputDomain() != input || proof.Scope() != input.Scope() {
 			t.Fatal("proof lost contextual evidence")
 		}
-		if len(proof.Premises()) != len(input.Premises()) {
+		if len(proof.Assumptions()) != len(input.Assumptions()) {
 			t.Fatal("proof acquired condition dependency")
 		}
 		if _, ok := proof.RestrictedDomain().Get(); ok {
@@ -106,12 +106,12 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 	if _, known := result.Truth().Get(); known {
 		t.Fatal("restriction claimed uniform truth")
 	}
-	deps := result.Premises()
-	if len(deps) != len(input.Premises())+1 || deps[len(deps)-1] != premise {
+	deps := result.Assumptions()
+	if len(deps) != len(input.Assumptions())+1 || deps[len(deps)-1].Premise() != premise || deps[len(deps)-1].Outcome() != foundation.True {
 		t.Fatal("condition dependency lost")
 	}
 	deps[len(deps)-1] = nil
-	if result.Premises()[len(deps)-1] != premise {
+	if result.Assumptions()[len(deps)-1].Premise() != premise {
 		t.Fatal("mutable conclusion dependencies")
 	}
 	restricted, present := result.RestrictedDomain().Get()
@@ -124,7 +124,7 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 	if result.Kind() != scoped_reasoning.RestrictedDomain || !present {
 		t.Fatal("missing restricted domain")
 	}
-	if restricted.Operand() != input.Operand() || restricted.Scope() != input.Scope() || len(restricted.Premises()) != len(result.Premises()) {
+	if restricted.Operand() != input.Operand() || restricted.Scope() != input.Scope() || len(restricted.Assumptions()) != len(result.Assumptions()) {
 		t.Fatal("restriction changed operand or dependencies")
 	}
 	if !restricted.InputSet().Type().EqualsTo(input.Operand().Type()) {
@@ -240,7 +240,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 	}
 	// Adding the same occurrence again deduplicates it; it never discharges it.
 	result := must(scoped_reasoning.RestrictToTrue(guardSummary, input, guardPremise))
-	if len(result.Premises()) != 1 || result.Premises()[0] != guardPremise {
+	if len(result.Assumptions()) != 1 || result.Assumptions()[0].Premise() != guardPremise {
 		t.Fatal("retained guard lost or duplicated")
 	}
 	restricted, _ := result.RestrictedDomain().Get()
@@ -250,7 +250,7 @@ func TestQueriesOnRangeGuardAndRetainedDependencies(t *testing.T) {
 	// The same expression registered again is a distinct dependency.
 	otherOccurrence := must(scope.RegisterPremise(guard))
 	other := must(scoped_reasoning.RestrictToTrue(guardSummary, input, otherOccurrence))
-	if len(other.Premises()) != 2 {
+	if len(other.Assumptions()) != 2 {
 		t.Fatal("distinct guard occurrences collapsed")
 	}
 }
@@ -374,6 +374,10 @@ func TestFalseInputsDerivationFailures(t *testing.T) {
 			if _, present := proof.Get(); present || !errors.Is(err, cause) {
 				t.Fatal("False-region derivation lost error or published proof", err)
 			}
+			condition := must(input.Scope().RegisterPremise(summary.Source()))
+			if _, err := scoped_reasoning.RestrictToOutcome(summary, input, condition, foundation.False); !errors.Is(err, cause) {
+				t.Fatal("False restriction suppressed derivation error", err)
+			}
 		}
 	}
 }
@@ -433,7 +437,7 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToTrue(summary, input, bad) })
 	}
 	var zero scoped_reasoning.ScopedConclusion
-	for _, call := range []func(){func() { zero.Kind() }, func() { zero.Summary() }, func() { zero.InputDomain() }, func() { zero.Scope() }, func() { zero.Truth() }, func() { zero.RestrictedDomain() }, func() { zero.Premises() }} {
+	for _, call := range []func(){func() { zero.Kind() }, func() { zero.Summary() }, func() { zero.InputDomain() }, func() { zero.Scope() }, func() { zero.Truth() }, func() { zero.RestrictedDomain() }, func() { zero.Assumptions() }} {
 		expectAssertion(t, call)
 	}
 }

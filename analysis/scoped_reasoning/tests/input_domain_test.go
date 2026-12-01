@@ -78,12 +78,12 @@ func TestInputDomainOwnershipAndScope(t *testing.T) {
 	dependencies := []*scoped_reasoning.Premise{first, second, &firstCopy}
 	domain := must(scoped_reasoning.NewInputDomain(scope, operand, must(input_value_set.NewInputValueSet(operand.Type(), possible, true)), dependencies))
 	dependencies[0] = nil
-	stored := domain.Premises()
-	if len(stored) != 2 || stored[0] != first || stored[1] != second {
+	stored := domain.Assumptions()
+	if len(stored) != 2 || stored[0].Premise() != first || stored[1].Premise() != second {
 		t.Fatal("identity deduplication or dependency order mismatch")
 	}
 	stored[1] = nil
-	if domain.Premises()[1] != second {
+	if domain.Assumptions()[1].Premise() != second {
 		t.Fatal("dependency slice escaped")
 	}
 	if domain.Scope() != scope || domain.Operand() != operand || domain.InputSet().NonNullValues() != possible || !domain.InputSet().IncludesNull() || operand.Type() != typ {
@@ -100,7 +100,7 @@ func TestInputDomainOwnershipAndScope(t *testing.T) {
 	// Scope survives even without premises; producer-established restrictions
 	// are represented without claiming that construction proves them.
 	independent := must(scoped_reasoning.NewInputDomain(scope, operand, must(input_value_set.NewInputValueSet(operand.Type(), possible, false)), nil))
-	if independent.Scope() != scope || len(independent.Premises()) != 0 || independent.InputSet().IncludesNull() {
+	if independent.Scope() != scope || len(independent.Assumptions()) != 0 || independent.InputSet().IncludesNull() {
 		t.Fatal("premise-free restriction changed")
 	}
 }
@@ -188,7 +188,7 @@ func TestScopedRepresentationsPreconditions(t *testing.T) {
 		_, _ = scoped_reasoning.NewInputDomain(scope, operand, &input_value_set.InputValueSet{}, nil)
 	})
 	for _, bad := range []*scoped_reasoning.InputDomain{nil, {}} {
-		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.InputSet().NonNullValues() }, func() { bad.InputSet() }, func() { bad.InputSet().IncludesNull() }, func() { bad.Premises() }} {
+		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.InputSet().NonNullValues() }, func() { bad.InputSet() }, func() { bad.InputSet().IncludesNull() }, func() { bad.Assumptions() }} {
 			expectAssertion(t, call)
 		}
 	}

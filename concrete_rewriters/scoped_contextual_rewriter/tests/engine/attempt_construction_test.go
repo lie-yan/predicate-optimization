@@ -55,13 +55,13 @@ func TestNewAttemptRestrictsDeclaredUniverse(t *testing.T) {
 			if !must(attempt.Input().InputSet().NonNullValues().Contains(guardInteger(1).Value())) || must(attempt.Input().InputSet().NonNullValues().Contains(guardInteger(20).Value())) {
 				t.Fatal("wrong restricted values")
 			}
-			premises := attempt.Input().Premises()
-			if len(premises) != 1 || !premises[0].EqualsTo(attempt.Premise()) || attempt.Premise().Expression() != predicate || !attempt.Scope().EqualsTo(attempt.Input().Scope()) || !attempt.Scope().EqualsTo(attempt.Premise().Scope()) {
+			premises := attempt.Input().Assumptions()
+			if len(premises) != 1 || !premises[0].Premise().EqualsTo(attempt.Premise()) || premises[0].Outcome() != foundation.True || attempt.Premise().Expression() != predicate || !attempt.Scope().EqualsTo(attempt.Input().Scope()) || !attempt.Scope().EqualsTo(attempt.Premise().Scope()) {
 				t.Fatal("restriction must depend on exactly its own guard occurrence")
 			}
 			conclusion, _ := must(scoped_reasoning.ProveTruth(guard.Summary, attempt.Input())).Get()
 			truth, present := conclusion.Truth().Get()
-			if !present || truth != foundation.True || len(conclusion.Premises()) != 1 || !conclusion.Premises()[0].EqualsTo(attempt.Premise()) {
+			if !present || truth != foundation.True || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 				t.Fatal("guard truth did not retain its dependency")
 			}
 			if context.queries != 0 || context.lookups != 0 || expressions.PrettyPrint(source) != before {
@@ -117,9 +117,9 @@ func TestNewAttemptOwnsIdentitiesAndPaths(t *testing.T) {
 	if !b.Guard().Path.EqualsTo(engine.OccurrencePath{0}) {
 		t.Fatal("paths alias across attempts")
 	}
-	premises := b.Input().Premises()
-	premises[0] = c.Premise()
-	if !b.Input().Premises()[0].EqualsTo(b.Premise()) {
+	premises := b.Input().Assumptions()
+	premises[0] = c.Input().Assumptions()[0]
+	if !b.Input().Assumptions()[0].Premise().EqualsTo(b.Premise()) {
 		t.Fatal("premise slice aliases domain")
 	}
 	root := engine.RewriteContext{Attempt: b}

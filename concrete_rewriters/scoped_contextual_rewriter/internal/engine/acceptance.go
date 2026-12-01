@@ -53,8 +53,8 @@ func (a *RewriteAttempt) checkAttempt() error {
 	if !a.scope.EqualsTo(a.premise.Scope()) || !a.scope.EqualsTo(a.input.Scope()) || a.premise.Expression() != a.guard.Expression || !a.input.Operand().EqualsTo(a.guard.Summary.Operand()) {
 		return invalidAcceptance("guard, premise, scope and input disagree")
 	}
-	premises := a.input.Premises()
-	if len(premises) != 1 || !premises[0].EqualsTo(a.premise) {
+	assumptions := a.input.Assumptions()
+	if len(assumptions) != 1 || !assumptions[0].Premise().EqualsTo(a.premise) || assumptions[0].Outcome() != foundation.True {
 		return invalidAcceptance("input must depend on exactly the retained guard premise")
 	}
 	return nil

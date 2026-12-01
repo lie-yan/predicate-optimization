@@ -16,8 +16,8 @@ const (
 )
 
 // ScopedConclusion is immutable evidence relative to an input domain and its
-// premises. It is not authorization to replace a predicate globally. Obtain it
-// through ProveTruth or RestrictToTrue; the zero value is invalid.
+// outcome assumptions. It is not authorization to replace a predicate globally. Obtain it
+// through ProveTruth or a restriction query; the zero value is invalid.
 type ScopedConclusion struct {
 	// kind distinguishes uniform truth, a conditional restriction and unreachable inputs.
 	kind ConclusionKind
@@ -29,8 +29,8 @@ type ScopedConclusion struct {
 	truth foundation.Optional[foundation.TruthValue]
 	// restricted is present only for RestrictedDomain.
 	restricted foundation.Optional[*InputDomain]
-	// premises records all dependencies, including the condition for restrictions.
-	premises []*Premise
+	// assumptions retains outcome labels, including the selected restriction outcome.
+	assumptions []*OutcomeAssumption
 }
 
 func (c ScopedConclusion) Kind() ConclusionKind             { c.assertConstructed(); return c.kind }
@@ -47,10 +47,10 @@ func (c ScopedConclusion) RestrictedDomain() foundation.Optional[*InputDomain] {
 	return c.restricted
 }
 
-// Premises returns an owned slice sharing immutable occurrence tokens.
-func (c ScopedConclusion) Premises() []*Premise {
+// Assumptions returns an owned slice sharing immutable labeled dependencies.
+func (c ScopedConclusion) Assumptions() []*OutcomeAssumption {
 	c.assertConstructed()
-	return append([]*Premise(nil), c.premises...)
+	return append([]*OutcomeAssumption(nil), c.assumptions...)
 }
 
 func (c ScopedConclusion) assertConstructed() {

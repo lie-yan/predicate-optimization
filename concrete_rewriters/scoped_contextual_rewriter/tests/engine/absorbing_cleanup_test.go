@@ -161,7 +161,7 @@ func TestAbsorbingCleanupRetainsScopedDependencies(t *testing.T) {
 	notStep := must(attempt.NewStep(engine.RewriteContext{Attempt: attempt, Path: engine.OccurrencePath{1}}, negation, must(negation.WithChildren([]expressions.Expression{absorbed})), cleaned, absent))
 	result := engine.NewRewriteResult(cleaned, append(proof.Steps(), absorbStep, notStep))
 	conclusion, _ := result.Steps()[0].Conclusion.Get()
-	if len(result.Steps()) != 3 || len(conclusion.Premises()) != 1 || !conclusion.Premises()[0].EqualsTo(attempt.Premise()) {
+	if len(result.Steps()) != 3 || len(conclusion.Assumptions()) != 1 || !conclusion.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 		t.Fatal("absorbing cleanup lost the scoped dependency")
 	}
 }

@@ -60,7 +60,7 @@ func TestProveLiteralFiniteAndRangeTargets(t *testing.T) {
 			}
 			step := result.Steps()[0]
 			proof, hasProof := step.Conclusion.Get()
-			if !hasProof || proof.Summary().Source() != target || proof.InputDomain() != attempt.Input() || step.Source != target || step.Before != target || step.After != result.Expression() || !step.Path.EqualsTo(engine.OccurrencePath{1}) || !proof.Premises()[0].EqualsTo(attempt.Premise()) {
+			if !hasProof || proof.Summary().Source() != target || proof.InputDomain() != attempt.Input() || step.Source != target || step.Before != target || step.After != result.Expression() || !step.Path.EqualsTo(engine.OccurrencePath{1}) || !proof.Assumptions()[0].Premise().EqualsTo(attempt.Premise()) {
 				t.Fatal("proof lost source/domain/dependency association")
 			}
 			// Independent execution is only an oracle: the optimization provider's

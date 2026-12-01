@@ -93,7 +93,7 @@ func touchstoneGuardDomain(t *testing.T, f *fixture.Touchstone, guard expression
 	if !touchstoneMust(domain.InputSet().NonNullValues().EqualsTo(touchstoneMust(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, article.Type(), expected)))) {
 		t.Fatal("incorrect outer article restriction")
 	}
-	if dependencies := domain.Premises(); len(dependencies) != 1 || dependencies[0] != premise || premise.Expression() != guard {
+	if dependencies := domain.Assumptions(); len(dependencies) != 1 || dependencies[0].Premise() != premise || dependencies[0].Outcome() != foundation.True || premise.Expression() != guard {
 		t.Fatal("guard occurrence dependency lost")
 	}
 	return base, domain, premise
@@ -112,13 +112,13 @@ func checkTouchstoneScalarProof(t *testing.T, summary *facts.PredicateSummary, i
 	if conclusion.Summary() != summary || conclusion.InputDomain() != input || conclusion.Scope() != input.Scope() {
 		t.Fatal("proof lost its source/context")
 	}
-	dependencies := conclusion.Premises()
-	if len(dependencies) != 1 || dependencies[0] != premise {
+	dependencies := conclusion.Assumptions()
+	if len(dependencies) != 1 || dependencies[0].Premise() != premise || dependencies[0].Outcome() != foundation.True {
 		t.Fatal("proof did not retain the outer guard")
 	}
 	// ProveTruth preserves the assumption; its result never discharges that premise.
 	dependencies[0] = nil
-	if conclusion.Premises()[0] != premise {
+	if conclusion.Assumptions()[0].Premise() != premise {
 		t.Fatal("proof dependencies escaped mutably")
 	}
 }

@@ -161,8 +161,8 @@ func Example_scalarRangeGuard() {
 	}
 	truth, hasTruth := proof.Truth().Get()
 	fmt.Println("target is true under guard:", proof.Kind() == scoped_reasoning.KnownTruth && hasTruth && truth == foundation.True)
-	dependencies := proof.Premises()
-	fmt.Println("guard dependency retained:", len(dependencies) == 1 && dependencies[0].EqualsTo(premise))
+	dependencies := proof.Assumptions()
+	fmt.Println("guard dependency retained:", len(dependencies) == 1 && dependencies[0].Premise().EqualsTo(premise) && dependencies[0].Outcome() == foundation.True)
 	fmt.Println("reference remains nullable:", x.Type().Nullability() == foundation.MayNull)
 	// The conditional proof does not authorize deleting the retained guard or
 	// publishing a whole-expression replacement without its NULL/safety analysis.

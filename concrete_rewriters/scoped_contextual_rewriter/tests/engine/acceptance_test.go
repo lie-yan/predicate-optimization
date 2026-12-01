@@ -44,7 +44,7 @@ func TestAcceptCompleteEvidenceChain(t *testing.T) {
 		t.Fatal("accepted result did not improve the whole region")
 	}
 	proof, _ := result.Steps()[0].Conclusion.Get()
-	if len(proof.Premises()) != 1 || !proof.Premises()[0].EqualsTo(a.Premise()) {
+	if len(proof.Assumptions()) != 1 || !proof.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
 		t.Fatal("disappeared target lost its dependency")
 	}
 	if provider.queries != queries || provider.lookups != lookups || expressions.PrettyPrint(a.Source()) != before {

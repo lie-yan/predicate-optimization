@@ -321,3 +321,29 @@ func TestMembershipNaNCompactionPreservesSourceAndAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsupportedPredicateFormDiagnosticWithoutAllocations(t *testing.T) {
+	extractor := fact_extraction.NewScalarExtractor(testbedvalues.ValueFactory{}, must(testbed.NewStandardContext()))
+	predicates := []expressions.Expression{
+		reference(must(types.NewBoolType(foundation.MayNull)), "t", "flag"),
+		boolLiteral(foundation.NonNull, true),
+	}
+	const wantReason = "scalar analysis: unsupported semantics: predicate form is not supported"
+	check := func() {
+		for _, predicate := range predicates {
+			result, err := extractor.Extract(predicate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason, present := result.Reason().Get()
+			_, hasSummary := result.Summary().Get()
+			if result.Status() != fact_extraction.Unsupported || result.Source() != predicate || result.Type() != predicate.Type() || !present || reason != wantReason || hasSummary {
+				t.Fatal("unsupported predicate diagnostic or source association changed")
+			}
+		}
+	}
+	check()
+	if allocations := testing.AllocsPerRun(100, check); allocations != 0 {
+		t.Fatalf("fixed unsupported diagnostic allocated %g times", allocations)
+	}
+}

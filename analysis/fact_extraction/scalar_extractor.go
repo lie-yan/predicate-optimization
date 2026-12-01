@@ -21,6 +21,9 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
+// This diagnostic has no per-occurrence state; reuse its message and error chain.
+var errUnsupportedPredicateForm = fmt.Errorf("%w: predicate form is not supported", value_set.ErrUnsupported)
+
 // ScalarExtractor derives exact single-reference summaries under the fixed
 // scalar semantics. The caller supplies the same equality context used for IN
 // evaluation; comparison calls retain their own contexts. Use NewScalarExtractor.
@@ -63,7 +66,7 @@ func (e *ScalarExtractor) Extract(predicate expressions.Expression) (AnalysisRes
 	case *expressions.LogicalExpression:
 		summary, err = e.extractLogical(node)
 	default:
-		err = fmt.Errorf("%w: predicate form is not supported", value_set.ErrUnsupported)
+		err = errUnsupportedPredicateForm
 	}
 	if err != nil {
 		// A contract/handle failure must not become a benign unsupported result,

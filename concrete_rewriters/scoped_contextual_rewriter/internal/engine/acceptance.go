@@ -42,6 +42,9 @@ func (a *RewriteAttempt) Accept(result RewriteResult) (foundation.Optional[expre
 
 	// Truth/provenance failures remain errors even for an unchanged or oversized
 	// candidate. Structural benefit is the final gate, never a substitute for proof.
+	if result.expression == a.source {
+		return absent, nil
+	}
 	if !Improves(reconstruction.MeasureExpression(a.source), reconstruction.MeasureExpression(result.expression)) {
 		return absent, nil
 	}

@@ -16,20 +16,29 @@ import (
 // RewriteStep records one local derivation within an attempt's original source.
 // Records are read-only after construction; expression and conclusion data are shared.
 type RewriteStep struct {
-	Path       OccurrencePath                                         // Owned location in the original source snapshot.
-	Source     expressions.Expression                                 // Original expression at that location.
-	Before     expressions.Expression                                 // Expression before the local change, possibly rebuilt from child results.
-	After      expressions.Expression                                 // Replacement with the same full declared Type.
-	Conclusion foundation.Optional[scoped_reasoning.ScopedConclusion] // KnownTruth evidence, or absence for a fixed cleanup identity.
+	// Kind identifies the checked derivation; nullable certificates are not executable yet.
+	Kind DerivationKind
+	// Owned location in the original source snapshot.
+	Path OccurrencePath
+	// Original expression at that location.
+	Source expressions.Expression
+	// Expression before the local change, possibly rebuilt from child results.
+	Before expressions.Expression
+	// Replacement with the same full declared Type.
+	After expressions.Expression
+	// KnownTruth evidence, or absence for a fixed cleanup identity.
+	Conclusion foundation.Optional[scoped_reasoning.ScopedConclusion]
 }
 
 // RewriteResult pairs a tentative expression with the evidence for retained changes.
 // Rejected changes return the original expression without their tentative steps.
 type RewriteResult struct {
 	// owner is set only by a completed Rewrite; tentative results cannot be accepted.
-	owner      *RewriteAttempt
-	expression expressions.Expression // Tentative subtree; publication requires later whole-region acceptance.
-	steps      []RewriteStep          // Owned evidence, including independent copies of each source path.
+	owner *RewriteAttempt
+	// Tentative subtree; publication requires later whole-region acceptance.
+	expression expressions.Expression
+	// Owned evidence, including independent copies of each source path.
+	steps []RewriteStep
 }
 
 // NewRewriteResult copies the step slice and its paths, sharing immutable data.
@@ -52,6 +61,9 @@ func (a *RewriteAttempt) NewStep(context RewriteContext, source, before, after e
 	if a == nil || context.Attempt != a {
 		return invalid("foreign or missing attempt")
 	}
+	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
+		return invalid("nullable attempts require conjunct certificates")
+	}
 	if assertions.IsNil(source) || assertions.IsNil(before) || assertions.IsNil(after) {
 		return invalid("missing expression")
 	}
@@ -70,7 +82,9 @@ func (a *RewriteAttempt) NewStep(context RewriteContext, source, before, after e
 	if !source.Type().EqualsTo(before.Type()) || !before.Type().EqualsTo(after.Type()) {
 		return invalid("declared Type changed")
 	}
+	kind := UnconditionalCleanup
 	if proof, present := conclusion.Get(); present {
+		kind = UniformTruthSubstitution
 		if before != source {
 			return invalid("truth proof must replace the original source")
 		}
@@ -121,7 +135,7 @@ func (a *RewriteAttempt) NewStep(context RewriteContext, source, before, after e
 			}
 		}
 	}
-	return RewriteStep{Path: context.Path.Clone(), Source: source, Before: before, After: after, Conclusion: conclusion}, nil
+	return RewriteStep{Kind: kind, Path: context.Path.Clone(), Source: source, Before: before, After: after, Conclusion: conclusion}, nil
 }
 
 // Returns the immutable tentative expression.

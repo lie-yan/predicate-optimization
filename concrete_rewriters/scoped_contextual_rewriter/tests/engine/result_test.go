@@ -41,7 +41,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	context := engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1, 0}}
 	substitution := must(a.NewStep(context, target, target, falseLiteral, foundation.Some(proof)))
 	context.Path[0] = 99
-	if !substitution.Path.EqualsTo(engine.OccurrencePath{1, 0}) || substitution.Source != target || substitution.Before != target || substitution.After != falseLiteral {
+	if substitution.Kind != engine.UniformTruthSubstitution || !substitution.Path.EqualsTo(engine.OccurrencePath{1, 0}) || substitution.Source != target || substitution.Before != target || substitution.After != falseLiteral {
 		t.Fatal("step lost association or retained caller path")
 	}
 	if p, present := substitution.Conclusion.Get(); !present || !p.Assumptions()[0].Premise().EqualsTo(a.Premise()) {
@@ -53,7 +53,7 @@ func TestRewriteStepRecordsOriginalAndRebuiltExpressions(t *testing.T) {
 	trueLiteral := must(boolean_cleanup.TruthLiteral(testbedvalues.ValueFactory{}, original.Type().(*types.BoolType), foundation.True))
 	// Simulate the future fixed NOT cleanup, whose identity is NOT False = True.
 	cleanup := must(a.NewStep(engine.RewriteContext{Attempt: a, Path: engine.OccurrencePath{1}}, original, rebuilt, trueLiteral, foundation.Optional[scoped_reasoning.ScopedConclusion]{}))
-	if cleanup.Source == cleanup.Before || cleanup.Source != original || cleanup.Before != rebuilt {
+	if cleanup.Kind != engine.UnconditionalCleanup || cleanup.Source == cleanup.Before || cleanup.Source != original || cleanup.Before != rebuilt {
 		t.Fatal("original source confused with rebuilt before")
 	}
 	if _, present := cleanup.Conclusion.Get(); present {

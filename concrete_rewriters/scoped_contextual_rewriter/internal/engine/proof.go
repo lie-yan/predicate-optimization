@@ -22,6 +22,9 @@ func (a *RewriteAttempt) ProveLiteral(source expressions.Expression, context Rew
 	if a == nil || context.Attempt != a || assertions.IsNil(source) {
 		return absent, fmt.Errorf("%w: proof at %v: missing source or foreign attempt", rewriter.ErrInvalidReplacement, context.Path)
 	}
+	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
+		return absent, invalidAcceptance("nullable attempts require conjunct certificates")
+	}
 	original, err := context.Path.Resolve(a.source)
 	if err != nil {
 		return absent, err

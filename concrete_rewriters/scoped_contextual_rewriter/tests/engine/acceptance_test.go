@@ -137,7 +137,7 @@ func TestAcceptRejectsNullableGuardAndIncompleteVisit(t *testing.T) {
 	summary, _ := must(rule.Extractor().Extract(guard)).Summary().Get()
 	// Bypass selection to exercise acceptance's two-valued-guard boundary.
 	a := requireAttempt(t, rule, source, engine.GuardCandidate{Path: engine.OccurrencePath{0}, Expression: guard, Summary: summary})
-	got, err := a.Accept(must(a.Visit(a.Source(), engine.RewriteContext{Attempt: a})))
+	got, err := a.Accept(engine.NewRewriteResult(a.Source(), nil))
 	if _, present := got.Get(); present || !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("nullable guard accepted", err)
 	}

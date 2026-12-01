@@ -78,7 +78,8 @@ func containsOperand(source expressions.Expression, operand *expressions.Referen
 	}
 }
 
-// GuardCandidate associates a complete two-valued conjunct with its exact summary.
+// GuardCandidate associates a complete conjunct with its exact summary.
+// Public selection admits only declared two-valued guards.
 // Selection records possible guards; it neither installs premises nor restricts domains.
 type GuardCandidate struct {
 	Path       OccurrencePath          // Owned path to the retained occurrence in the original source.

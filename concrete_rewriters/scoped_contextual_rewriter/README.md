@@ -122,7 +122,9 @@ Nullable comparisons ordinarily produce `Bool?` and are excluded before extracti
 
 ## Constructing a scoped attempt
 
-`NewAttempt` consumes a guard selected for its original source. It relies on selection's AND-only path, complete exact summary and declared Bool! contract. Construction does not repeat extraction or query providers.
+`NewAttempt` consumes an exact guard candidate for its original source. It validates the source occurrence and AND-only path without repeating extraction or querying providers. Public selection remains Bool! only; internal callers may supply nullable candidates for certificate construction.
+
+The attempt retains `OriginalInput()`, the nonempty `TrueRestriction()` and its `Input()` domain. For a nullable guard, `NullRestriction()` retains either a NULL branch domain or an explicit `Unreachable` conclusion. Both restrictions come independently from the original universe and share the guard occurrence with distinct True/Null labels. Non-nullable guards have no NULL restriction record. Empty True branches and unchanged True domains still decline construction.
 
 For the guard `x IN [1, 2]` at `[0]`:
 
@@ -201,6 +203,19 @@ flowchart LR
 An absent conclusion is reserved for fixed logical cleanup. The constructor checks that source and before retain the same logical form and child Types; the cleanup helper must establish the actual identity and any required omission eligibility. An absent conclusion alone does not authorize an arbitrary replacement.
 
 `NewRewriteResult` copies its step slice and every retained path. Parents include evidence only from accepted children. A rejected child can return its original expression with no tentative steps, leaving independently retained sibling results intact. Record tests cover ownership rules; attempt traversal implements child traversal and rollback. Rebuilding a parent without an additional local simplification needs no new step.
+
+## Nullable conjunct certificates
+
+`NewConjunctCertificate(context, target, trueEvidence, nullEvidence)` checks both semantic obligations for neutralizing one complete conjunct under a retained nullable guard:
+
+- On the guard-True domain, the target has `KnownTruth(True)`.
+- On the guard-NULL domain, the same target summary has `KnownNonFalse`; if that branch is empty, supply the guard's `Unreachable` restriction instead.
+
+Both evidence arguments must be present and contain constructed conclusions. Missing evidence is an error, distinct from a proved empty branch. The constructor checks the exact source snapshot and target occurrence, full Types, operand, owner, branch domain identity, scope and outcome-labeled guard dependency. Paths must follow AND ancestors and cannot overlap the protected guard. Shared objects at distinct paths remain distinct occurrences; certificate paths are copied on construction and access.
+
+`ConjunctCertificate` is immutable semantic evidence with derivation kind `NullableConjunctNeutralization`. Existing steps explicitly distinguish `UniformTruthSubstitution` from `UnconditionalCleanup`. A nullable certificate is never encoded by an absent step conclusion.
+
+This stage constructs evidence only. It does not check omission eligibility, build a replacement or authorize publication. Nullable attempts are rejected by `Rewrite`, `Visit`, `ProveLiteral`, ordinary `NewStep` and `Accept`. Dedicated conjunct traversal and final acceptance follow in later migration steps; public guard selection remains unchanged.
 
 ## Proving a constant at one occurrence
 

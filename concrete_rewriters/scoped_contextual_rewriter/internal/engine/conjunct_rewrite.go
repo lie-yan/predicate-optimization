@@ -54,7 +54,7 @@ func (a *RewriteAttempt) ProveConjunct(source expressions.Expression, context Re
 	if !summary.Operand().EqualsTo(a.input.Operand()) {
 		return absent, nil
 	}
-	trueEvidence, err := scoped_reasoning.ProveUniformTruth(summary, a.input)
+	trueEvidence, err := scoped_reasoning.ProveTrue(summary, a.input)
 	if err != nil {
 		return absent, err
 	}

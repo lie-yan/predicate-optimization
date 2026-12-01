@@ -65,6 +65,34 @@ func ProveUniformTruth(summary *facts.PredicateSummary, input *InputDomain) (fou
 	return foundation.Some(conclusion), nil
 }
 
+// ProveTrue proves D is contained in the predicate's True set.
+// Empty inputs yield Unreachable; nonempty success yields KnownTruth(True).
+// Absence means True was not proved. Conclusions retain the input dependencies.
+// Association, emptiness and True-subset errors propagate; NULL and False regions
+// are not queried. Use ProveUniformTruth when any uniform outcome is useful.
+func ProveTrue(summary *facts.PredicateSummary, input *InputDomain) (foundation.Optional[ScopedConclusion], error) {
+	absent := foundation.Optional[ScopedConclusion]{}
+	if err := checkOperand(summary, input); err != nil {
+		return absent, err
+	}
+	conclusion := ScopedConclusion{summary: summary, input: input, assumptions: input.assumptions}
+	empty, err := input.InputSet().IsEmpty()
+	if err != nil {
+		return absent, err
+	}
+	if empty {
+		conclusion.kind = Unreachable
+		return foundation.Some(conclusion), nil
+	}
+	subset, err := input.InputSet().IsSubsetOf(summary.TrueSet())
+	if err != nil || !subset {
+		return absent, err
+	}
+	conclusion.kind = KnownTruth
+	conclusion.truth = foundation.Some(foundation.True)
+	return foundation.Some(conclusion), nil
+}
+
 // ProveNonFalse proves D is contained in T union N, equivalently D intersect F is empty.
 // Empty inputs yield Unreachable; nonempty success yields KnownNonFalse without a
 // uniform Truth payload. Absence means proof is unavailable. Conclusions retain the

@@ -308,6 +308,10 @@ func TestQueriesRejectMismatchedEvidence(t *testing.T) {
 		if result, err := scoped_reasoning.ProveUniformTruth(summary, bad); !errors.Is(err, expected) {
 			t.Fatalf("operand mismatch: %v, %v", result, err)
 		}
+		trueResult, trueErr := scoped_reasoning.ProveTrue(summary, bad)
+		if _, present := trueResult.Get(); present || !errors.Is(trueErr, expected) {
+			t.Fatalf("True operand mismatch: %v", trueErr)
+		}
 		result, err := scoped_reasoning.ProveNonFalse(summary, bad)
 		if _, present := result.Get(); present || !errors.Is(err, expected) {
 			t.Fatalf("non-False operand mismatch: %v", err)
@@ -463,11 +467,13 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 	for _, bad := range []*facts.PredicateSummary{nil, {}} {
 		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveUniformTruth(bad, input) })
 		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveNonFalse(bad, input) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveTrue(bad, input) })
 		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(bad, input, premise, foundation.True) })
 	}
 	for _, bad := range []*scoped_reasoning.InputDomain{nil, {}} {
 		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveUniformTruth(summary, bad) })
 		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveNonFalse(summary, bad) })
+		expectAssertion(t, func() { _, _ = scoped_reasoning.ProveTrue(summary, bad) })
 		expectAssertion(t, func() { _, _ = scoped_reasoning.RestrictToOutcome(summary, bad, premise, foundation.True) })
 	}
 	for _, bad := range []*scoped_reasoning.Premise{nil, {}} {

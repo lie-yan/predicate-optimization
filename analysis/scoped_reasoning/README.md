@@ -130,14 +130,15 @@ The package functions in [queries.go](queries.go) consume an exact `facts.Predic
 
 | Query | Question answered | Dependencies |
 | --- | --- | --- |
+| `ProveTrue(summary, input)` | Is this predicate True over every possible input? | All input assumptions. |
 | `ProveNonFalse(summary, input)` | Is False impossible over the possible inputs? | All input assumptions. |
 | `ProveUniformTruth(summary, input)` | Does this predicate have a uniform result over the possible inputs? | All input premises. |
 | `RestrictToOutcome(summary, input, condition, outcome)` | Which inputs remain for the selected result? | Inherited assumptions plus condition=outcome. |
 
-`ProveUniformTruth` and `ProveNonFalse` return `(foundation.Optional[ScopedConclusion], error)`; `RestrictToOutcome` returns `(ScopedConclusion, error)`. There are four distinct situations:
+`ProveTrue`, `ProveUniformTruth` and `ProveNonFalse` return `(foundation.Optional[ScopedConclusion], error)`; `RestrictToOutcome` returns `(ScopedConclusion, error)`. There are four distinct situations:
 
 - A present `KnownTruth(Null)` means the predicate result is known to be SQL NULL.
-- An absent conclusion with no error means ProveUniformTruth established no uniform truth over the supplied inputs.
+- An absent conclusion with no error means the requested truth property was not proved over the supplied inputs.
 - An `Unreachable` conclusion means no inputs remain possible under the dependencies.
 - An error means the operation failed, including an unsupported exact set operation.
 
@@ -160,6 +161,12 @@ Set-operation errors propagate immediately. The initial emptiness check prevents
 For `x < 20`, inputs `{1, 3}` prove True, `{30}` proves False, and `{1, 30}` has no uniform result. Inputs `{1, NULL}` likewise have no uniform result; `{NULL}` proves Null. An empty input region is Unreachable. NULL membership belongs to the contextual input set; the reference keeps its original nullable Type.
 
 The proof shares the input domain’s immutable dependencies. It does not add the analyzed predicate as a premise, because it has established the outcome without assuming that predicate true. If the domain overapproximates actual inputs, an absent proof over that larger domain does not establish variation over the actual inputs.
+
+### ProveTrue: prove only True
+
+`ProveTrue` checks `D ⊆ T` after validating operand identity and full Type. Empty inputs yield `Unreachable`; nonempty success yields `KnownTruth(True)`. Otherwise it returns absence, including uniformly False/NULL and mixed domains. It retains the input domain and immutable labeled dependencies without adding a premise.
+
+Only emptiness and the True-subset operation are queried, and their errors propagate. It does not inspect NULL or derive False regions. `ProveUniformTruth` retains its full outcome search and error contract for callers needing any uniform result. Nullable conjunct neutralization uses `ProveTrue` on the guard-True branch and `ProveNonFalse` on the guard-NULL branch.
 
 ### ProveNonFalse: exclude False without requiring uniform truth
 

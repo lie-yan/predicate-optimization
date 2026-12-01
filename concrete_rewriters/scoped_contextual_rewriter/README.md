@@ -215,7 +215,11 @@ Both evidence arguments must be present and contain constructed conclusions. Mis
 
 `ConjunctCertificate` is immutable semantic evidence with derivation kind `NullableConjunctNeutralization`. Existing steps explicitly distinguish `UniformTruthSubstitution` from `UnconditionalCleanup`. A nullable certificate is never encoded by an absent step conclusion.
 
-This stage constructs evidence only. It does not check omission eligibility, build a replacement or authorize publication. Nullable attempts are rejected by `Rewrite`, `Visit`, `ProveLiteral`, ordinary `NewStep` and `Accept`. Dedicated conjunct traversal and final acceptance follow in later migration steps; public guard selection remains unchanged.
+`ProveConjunct` now extracts the complete original target, proves both branch obligations, and checks `CanOmit` over the original full declared domain before producing an exact-Type True literal. Unsupported analysis, a different operand, an unproved obligation or omission refusal declines the target. Operational errors propagate. `NewConjunctStep` binds the certificate to its exact owner, target path and True replacement; an equal shared object at another path cannot reuse that certificate. Steps carry the explicit nullable derivation kind and certificate rather than a uniform-truth conclusion.
+
+`RewriteConjuncts` builds a tentative nullable region in stored order. It first attempts whole-conjunct neutralization, then descends only through AND nodes. A declined NOT, OR or call remains whole. The guard and its ancestors remain protected from substitution, and rebuilt AND nodes retain their arity and order after the existing changed-children check. Rejected rebuilds discard their child evidence; errors return no partial tree or steps. Neutral True literals remain for a separate cleanup pass.
+
+The dedicated route does not mark its result complete or authorize publication. Nullable attempts remain rejected by `Rewrite`, unrestricted `Visit`, `ProveLiteral`, ordinary `NewStep` and `Accept`. Final acceptance follows in B.5; public guard selection remains Bool! only.
 
 ## Proving a constant at one occurrence
 

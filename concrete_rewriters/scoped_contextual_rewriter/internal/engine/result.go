@@ -16,7 +16,7 @@ import (
 // RewriteStep records one local derivation within an attempt's original source.
 // Records are read-only after construction; expression and conclusion data are shared.
 type RewriteStep struct {
-	// Kind identifies the checked derivation; nullable certificates are not executable yet.
+	// Kind identifies the checked local derivation.
 	Kind DerivationKind
 	// Owned location in the original source snapshot.
 	Path OccurrencePath
@@ -26,8 +26,10 @@ type RewriteStep struct {
 	Before expressions.Expression
 	// Replacement with the same full declared Type.
 	After expressions.Expression
-	// KnownTruth evidence, or absence for a fixed cleanup identity.
+	// KnownTruth evidence for uniform substitution; absent for other derivations.
 	Conclusion foundation.Optional[scoped_reasoning.ScopedConclusion]
+	// Certificate is present only for nullable conjunct neutralization.
+	Certificate *ConjunctCertificate
 }
 
 // RewriteResult pairs a tentative expression with the evidence for retained changes.

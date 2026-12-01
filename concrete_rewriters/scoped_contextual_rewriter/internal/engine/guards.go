@@ -79,7 +79,7 @@ func containsOperand(source expressions.Expression, operand *expressions.Referen
 }
 
 // GuardCandidate associates a complete conjunct with its exact summary.
-// Public selection admits only declared two-valued guards.
+// Declared nullability selects the later attempt traversal.
 // Selection records possible guards; it neither installs premises nor restricts domains.
 type GuardCandidate struct {
 	Path       OccurrencePath          // Owned path to the retained occurrence in the original source.
@@ -87,7 +87,7 @@ type GuardCandidate struct {
 	Summary    *facts.PredicateSummary // Exact single-operand meaning of that subtree.
 }
 
-// SelectGuards retains exact Bool! conjuncts with potential same-operand targets,
+// SelectGuards retains exact Boolean conjuncts with potential same-operand targets,
 // in stored source order. Unsupported candidates are skipped; encountered errors
 // abort selection. Actual restriction usefulness is decided by later attempts.
 func (r *Engine) SelectGuards(source *expressions.LogicalExpression) ([]GuardCandidate, error) {
@@ -106,10 +106,8 @@ func (r *Engine) SelectGuards(source *expressions.LogicalExpression) ([]GuardCan
 	conjuncts := EnumerateConjuncts(source)
 	var guards []GuardCandidate
 	for _, conjunct := range conjuncts {
-		// Require declared Bool! before extraction. Comparisons on nullable x
-		// ordinarily yield Bool? and cannot supply this two-valued guard contract.
-		boolean, ok := conjunct.Expression.Type().(*types.BoolType)
-		if !ok || boolean.Nullability() != foundation.NonNull {
+		// Nullable guards use the AND-only conjunct route during rewriting.
+		if _, ok := conjunct.Expression.Type().(*types.BoolType); !ok {
 			continue
 		}
 		// Summarize the complete conjunct, including an OR or NOT subtree;

@@ -11,7 +11,8 @@ import (
 	valueinterfaces "github.com/lie-yan/predicate-optimization/values/interfaces"
 )
 
-// ScopedContextualRewriter simplifies AND regions under a retained two-valued guard.
+// ScopedContextualRewriter simplifies AND regions under a retained exact guard.
+// Nullable guards permit only certified whole-conjunct neutralization through AND.
 // Each accepted replacement is valid for the complete region; failed owners leave
 // independent nested regions available to the generic tree traversal.
 // Construct it with NewScopedContextualRewriter before use.

@@ -21,7 +21,7 @@ nullBranch, err := scoped.RestrictToOutcome(summary, original, occurrence, found
 // Handle err before using nullBranch.
 ```
 
-Do not derive the NULL branch from the True restriction: their assumptions conflict. `ProveUniformTruth` retains exact outcome labels and the original domain association. The contextual engine still accepts only a guard=True dependency on its own domain; nullable guard selection and whole-region rewriting are unchanged. In the True-only examples below, a dependency written as P means the explicit assumption P=True.
+Do not derive the NULL branch from the True restriction: their assumptions conflict. `ProveUniformTruth` retains exact outcome labels and the original domain association. The contextual engine uses guard=True evidence for ordinary substitutions and independent True/NULL branch evidence for nullable conjunct neutralization. In the True-only examples below, a dependency written as P means the explicit assumption P=True.
 
 ## Concepts and relationships
 
@@ -167,7 +167,7 @@ The proof copies the input dependencies. It does not add the analyzed predicate 
 
 For `(x = 1) OR NULL` over `{1, 2}`, the results vary between True and NULL: `ProveUniformTruth` is absent but `ProveNonFalse` succeeds. Any possible False input prevents this certificate. Null-only inputs can also prove non-False.
 
-The conclusion retains the original summary, input domain, scope and labeled assumptions, without adding a dependency on the analyzed predicate. Neither optional payload is present: `KnownNonFalse` does not authorize a literal replacement. The contextual engine continues to require `KnownTruth`; nullable rewrite integration follows separately.
+The conclusion retains the original summary, input domain, scope and labeled assumptions, without adding a dependency on the analyzed predicate. Neither optional payload is present: `KnownNonFalse` does not authorize a literal replacement. The contextual engine combines this evidence on the guard-NULL branch with `KnownTruth(True)` on the guard-True branch for whole-conjunct neutralization.
 
 ### RestrictToOutcome with True: keep inputs where the condition passes
 

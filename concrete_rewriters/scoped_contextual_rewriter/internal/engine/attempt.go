@@ -92,7 +92,7 @@ func (c RewriteContext) Child(index int) RewriteContext {
 
 // NewAttempt consumes a guard selected for source; selection establishes its
 // AND-only path and complete exact summary. Internal callers may supply Bool?
-// guards; public selection remains Bool! only. It neither re-extracts
+// guards, which use certified AND-only rewriting. It neither re-extracts
 // nor evaluates the guard. Errors propagate; absence means no useful restriction.
 //
 // For non-nullable Int64 x in x IN [1, 2] AND NOT(x == 3), selecting the

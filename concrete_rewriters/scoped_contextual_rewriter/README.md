@@ -49,7 +49,7 @@ The implemented public rule follows this flow:
 flowchart LR
     S["<b>Original AND region</b><br/>Immutable source tree"]
     C["<b>EnumerateConjuncts</b><br/>Ordered occurrences and paths"]
-    G["<b>SelectGuards</b><br/>Exact Bool! summaries and potential targets"]
+    G["<b>SelectGuards</b><br/>Exact Bool!/Bool? summaries and potential targets"]
     A["<b>NewAttempt</b><br/>Fresh scope, one premise, restricted inputs"]
     T["<b>Rewrite / Visit</b><br/>Private traversal, cleanup and evidence rollback"]
     R["<b>Accept</b><br/>Construction, guard, dependencies and size"]
@@ -60,7 +60,9 @@ flowchart LR
     R --> P
 ```
 
-Here `Bool!` means non-nullable Boolean and `Bool?` means nullable Boolean. The initial guard contract requires declared `Bool!`; finding non-null values among passing rows does not establish that the guard is two-valued everywhere.
+Here `Bool!` means non-nullable Boolean and `Bool?` means nullable Boolean. Both are admitted as exact guards. Bool! guards permit scoped literal substitution; Bool? guards permit only certified whole-conjunct neutralization through AND, preserving both True and NULL branches.
+
+For nullable `x`, `x IN [1] AND x IN [1, 2]` now becomes `x IN [1] AND True:Bool?`. A separate Boolean cleanup pass reduces that to `x IN [1]`; at NULL input, all stages return NULL. Either source order is supported: a broader first guard may decline, allowing the later narrower guard to prove a reduction. Contradictions and nested-NOT substitutions still require their own full three-valued justification.
 
 ## Occurrences: where a guard belongs
 
@@ -101,7 +103,7 @@ If two edges share one immutable `G` object, `[0]` and `[1]` still identify diff
 
 `SelectGuards` scans the conjunctive view in source order. For each complete conjunct it:
 
-1. Requires a declared `Bool!` result.
+1. Requires a declared Boolean (`Bool!` or `Bool?`) result.
 2. Uses `ScalarExtractor` to obtain an exact single-operand summary of the whole conjunct.
 3. Uses `HasPotentialTarget` to find the same operand in another conjunct subtree.
 
@@ -118,11 +120,11 @@ Each `GuardCandidate` retains its owned path, original expression and exact `Pre
 
 The last example explains why selection collects alternatives. Assuming `x > 0` fixes neither stronger predicate's truth; a later attempt using `x > 5` can establish `x > 0`. A potential target is an opportunity to investigate, not a successful proof.
 
-Nullable comparisons ordinarily produce `Bool?` and are excluded before extraction. Mixed-operand and unsupported predicates cannot provide an exact single-operand guard summary, although their exposed children may still be potential targets of another guard.
+Nullable comparisons ordinarily produce `Bool?` and use the restricted conjunct route. Mixed-operand and unsupported predicates cannot provide an exact single-operand guard summary, although their exposed children may still be potential targets of another guard.
 
 ## Constructing a scoped attempt
 
-`NewAttempt` consumes an exact guard candidate for its original source. It validates the source occurrence and AND-only path without repeating extraction or querying providers. Public selection remains Bool! only; internal callers may supply nullable candidates for certificate construction.
+`NewAttempt` consumes an exact guard candidate for its original source. It validates the source occurrence and AND-only path without repeating extraction or querying providers. Public selection admits exact Bool! and Bool? candidates; the declared guard nullability selects the later traversal.
 
 The attempt retains `OriginalInput()`, the nonempty `TrueRestriction()` and its `Input()` domain. For a nullable guard, `NullRestriction()` retains either a NULL branch domain or an explicit `Unreachable` conclusion. Both restrictions come independently from the original universe and share the guard occurrence with distinct True/Null labels. Non-nullable guards have no NULL restriction record. Empty True branches and unchanged True domains still decline construction.
 
@@ -221,7 +223,7 @@ Certificate construction validates the occurrence and both branch obligations. S
 
 `RewriteConjuncts` builds a tentative nullable region in stored order. It first attempts whole-conjunct neutralization, then descends only through AND nodes. A declined NOT, OR or call remains whole. The guard and its ancestors remain protected from substitution, and rebuilt AND nodes retain their arity and order after the existing changed-children check. Rejected rebuilds discard their child evidence; errors return no partial tree or steps. Neutral True literals remain for a separate cleanup pass.
 
-`Rewrite` dispatches nullable attempts to `RewriteConjuncts` and records traversal completion. `Accept` performs final whole-result validation. Calling `RewriteConjuncts` directly still returns tentative evidence that `Accept` rejects. Unrestricted `Visit`, `ProveLiteral` and ordinary `NewStep` continue to reject nullable attempts. Public guard selection remains Bool! only; internal nullable completion and acceptance are available for tests and later selection integration.
+`Rewrite` dispatches nullable attempts to `RewriteConjuncts` and records traversal completion. `Accept` performs final whole-result validation. Calling `RewriteConjuncts` directly still returns tentative evidence that `Accept` rejects. Unrestricted `Visit`, `ProveLiteral` and ordinary `NewStep` continue to reject nullable attempts. Public guard selection admits both Bool! and Bool? summaries, routing nullable guards through these certificates.
 
 ## Proving a constant at one occurrence
 
@@ -563,7 +565,7 @@ Composition coverage checks the public contextual pass and standalone cleanup to
 | `x < 0 AND x < 1` | The contextual pass produces `x < 0 AND True`; cleanup retains `x < 0`. |
 | `(x != 0) AND (x < 0 OR x > 0)` for float | NaN satisfies the guard but fails the ordered disjunction; the result must remain false there. |
 | `x IN [NaN, 0] AND x == 0` | The guard admits both signed zeros, excludes NaN and is sufficient after cleanup. |
-| Nullable guard | Retain the nullable guard boundary; a NULL input must retain its three-valued result. |
+| Nullable guard | Neutralize only certified complete conjuncts through AND; preserve all three-valued results. |
 | Nullable target becomes a known constant | Preserve its full declared Type, even when that prevents collapsing the whole group. |
 
 [Shared-context fixtures](tests/shared_context_test.go) place one target instance under two independent guards and outside both owners, using separate guard, target and membership providers. Equal column IDs on distinct reference objects still match, while conclusions remain local to occurrences. Missing scalar or Boolean input produces a residual; present NULL produces a known typed value where determined. Completing residual bindings verifies semantics without requiring the residual trees to look alike.
@@ -637,7 +639,7 @@ The example uses the standard testbed provider and stable complete bindings. Pro
 | [Shared cleanup.go](../internal/boolean_cleanup/cleanup.go) | Typed truth literals and local Boolean cleanup called directly by the engine. |
 | [Shared cleanup](../internal/boolean_cleanup/cleanup.go), [eligibility](../internal/boolean_cleanup/eligibility.go) | Single implementation of Boolean identities and their evaluation checks. |
 
-[Internal engine tests](tests/engine/) normally live under `tests/engine/`. The private-state fault tests in `internal/engine/conjunct_acceptance_test.go` deliberately corrupt completed records to exercise publication checks inaccessible through ordinary accessors. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable exclusions, provider failures, omission boundaries and unchanged/unreachable restrictions.
+[Internal engine tests](tests/engine/) normally live under `tests/engine/`. The private-state fault tests in `internal/engine/conjunct_acceptance_test.go` deliberately corrupt completed records to exercise publication checks inaccessible through ordinary accessors. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable reductions and unsafe-context rejection, provider failures, omission boundaries and unchanged/unreachable restrictions.
 
 From the repository root:
 
@@ -654,4 +656,4 @@ General optimizer orchestration, bounded-work fallback, and live Milvus compatib
 
 ### Outcome-labeled dependencies
 
-Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Nullable attempts retain independent True/NULL restrictions and use conjunct certificates at completion and acceptance. Public selection still requires declared Bool! guards, so nullable public rewrites remain disabled.
+Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Nullable attempts retain independent True/NULL restrictions and use checked conjunct certificates with final validation at acceptance. Public selection admits exact nullable guards without changing source-form admission or adding an implicit fixed-point loop.

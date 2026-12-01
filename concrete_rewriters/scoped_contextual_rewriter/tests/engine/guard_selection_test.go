@@ -90,14 +90,10 @@ func TestSelectGuardsSkipsIneligibleCandidates(t *testing.T) {
 	// A matching reference in another conjunct is required, even for exact predicates.
 	unrelated := guardLogical(foundation.And, first, guardComparison(context, foundation.Equal, y, 2))
 	checkSelectedGuards(t, unrelated, must(rule.SelectGuards(unrelated)), nil)
-	// Nullable predicates cannot become guards just because passing rows are non-null.
+	// Nullable exact predicates retain their source order and full Types.
 	nullable := guardReference("n", must(types.NewIntType(types.Int64, foundation.MayNull)))
 	nullableSource := guardLogical(foundation.And, guardComparison(context, foundation.Equal, nullable, 1), membershipExpression(nullable, guardInteger(2)))
-	context.queries, context.lookups = 0, 0
-	checkSelectedGuards(t, nullableSource, must(rule.SelectGuards(nullableSource)), nil)
-	if context.queries != 0 || context.lookups != 0 {
-		t.Fatal("nullable candidates reached extraction")
-	}
+	checkSelectedGuards(t, nullableSource, must(rule.SelectGuards(nullableSource)), []engine.OccurrencePath{{0}, {1}})
 }
 
 func TestSelectGuardsKeepsLaterAlternatives(t *testing.T) {
@@ -110,36 +106,38 @@ func TestSelectGuardsKeepsLaterAlternatives(t *testing.T) {
 }
 
 func TestSelectGuardsPropagatesProviderErrors(t *testing.T) {
-	for _, stage := range []string{"comparison metadata", "membership lookup"} {
-		t.Run(stage, func(t *testing.T) {
-			context := membershipEligibilityProvider()
-			x := guardReference("x", must(types.NewIntType(types.Int64, foundation.NonNull)))
-			first := guardComparison(context, foundation.Equal, x, 1)
-			later := guardComparison(context, foundation.Equal, x, 2)
-			var target expressions.Expression = later
-			sentinel := errors.New("injected selection failure")
-			if stage == "comparison metadata" {
-				context.metadata = func(handle functioninterfaces.FunctionHandle) (*functions.FunctionMetadata, error) {
-					if handle.EqualsTo(later.Handle()) {
+	for _, nullable := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
+		for _, stage := range []string{"comparison metadata", "membership lookup"} {
+			t.Run(stage+must(types.NewIntType(types.Int64, nullable)).String(), func(t *testing.T) {
+				context := membershipEligibilityProvider()
+				x := guardReference("x", must(types.NewIntType(types.Int64, nullable)))
+				first := guardComparison(context, foundation.Equal, x, 1)
+				later := guardComparison(context, foundation.Equal, x, 2)
+				var target expressions.Expression = later
+				sentinel := errors.New("injected selection failure")
+				if stage == "comparison metadata" {
+					context.metadata = func(handle functioninterfaces.FunctionHandle) (*functions.FunctionMetadata, error) {
+						if handle.EqualsTo(later.Handle()) {
+							return nil, sentinel
+						}
+						return context.FunctionContext.Metadata(handle)
+					}
+					// Use a different operator for the first candidate, so it is selected
+					// successfully before the later handle's metadata fails.
+					first = guardComparison(context, foundation.LessThan, x, 10)
+				} else {
+					target = membershipExpression(x, guardInteger(2))
+					context.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
 						return nil, sentinel
 					}
-					return context.FunctionContext.Metadata(handle)
 				}
-				// Use a different operator for the first candidate, so it is selected
-				// successfully before the later handle's metadata fails.
-				first = guardComparison(context, foundation.LessThan, x, 10)
-			} else {
-				target = membershipExpression(x, guardInteger(2))
-				context.lookup = func(foundation.OperatorType, types.Type, types.Type) (functioninterfaces.FunctionHandle, error) {
-					return nil, sentinel
+				source := guardLogical(foundation.And, first, target)
+				got, err := engine.New(testbedvalues.ValueFactory{}, context).SelectGuards(source)
+				if got != nil || !errors.Is(err, sentinel) {
+					t.Fatalf("selection = %v, %v; want no partial result and provider error", got, err)
 				}
-			}
-			source := guardLogical(foundation.And, first, target)
-			got, err := engine.New(testbedvalues.ValueFactory{}, context).SelectGuards(source)
-			if got != nil || !errors.Is(err, sentinel) {
-				t.Fatalf("selection = %v, %v; want no partial result and provider error", got, err)
-			}
-		})
+			})
+		}
 	}
 }
 

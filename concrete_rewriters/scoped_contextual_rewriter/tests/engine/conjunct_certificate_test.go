@@ -39,8 +39,8 @@ func nullableCertificateFixture(t *testing.T) (*engine.RewriteAttempt, expressio
 
 func TestNullableAttemptBranchesAndCertificateOwnership(t *testing.T) {
 	a, target, _, tr, nr := nullableCertificateFixture(t)
-	if len(must(a.Rule().SelectGuards(a.Source()))) != 0 {
-		t.Fatal("public selection admitted nullable guards")
+	if len(must(a.Rule().SelectGuards(a.Source()))) != 3 {
+		t.Fatal("nullable guard occurrences were not selected")
 	}
 	original := a.OriginalInput()
 	nullRestriction, present := a.NullRestriction().Get()

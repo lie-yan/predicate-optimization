@@ -55,7 +55,7 @@ func TestNullableAcceptanceCompletionOwnershipAndNoProviderQueries(t *testing.T)
 	}
 }
 
-func TestNullableAcceptanceUnchangedResultAndPublicExclusion(t *testing.T) {
+func TestNullableAcceptanceDeclinesContradictionDespiteSelection(t *testing.T) {
 	provider := membershipEligibilityProvider()
 	rule := engine.New(testbedvalues.ValueFactory{}, provider)
 	x := guardReference("x", must(types.NewIntType(types.Int64, foundation.MayNull)))
@@ -69,7 +69,7 @@ func TestNullableAcceptanceUnchangedResultAndPublicExclusion(t *testing.T) {
 	if _, present := must(a.Accept(result)).Get(); present {
 		t.Fatal("unchanged result accepted as an improvement")
 	}
-	if len(must(rule.SelectGuards(source))) != 0 {
-		t.Fatal("public nullable selection enabled")
+	if len(must(rule.SelectGuards(source))) != 2 {
+		t.Fatal("nullable guard selection lost candidates")
 	}
 }

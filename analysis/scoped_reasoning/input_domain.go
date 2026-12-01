@@ -3,35 +3,32 @@ package scoped_reasoning
 import (
 	"fmt"
 
+	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
 	"github.com/lie-yan/predicate-optimization/internal/assertions"
 )
 
-// InputDomain is an immutable, possibly overapproximated set of inputs available
-// in one scope. It is not an exact predicate summary or a rewrite authorization.
-// Use NewInputDomain; the zero value is invalid.
+// InputDomain is an immutable input region with scoped dependencies.
+// It may overapproximate runtime inputs and does not authorize rewriting.
+// Construct it with NewInputDomain; methods require a constructed receiver.
 type InputDomain struct {
-	// scope identifies where this restriction and its premises apply.
+	// Scope in which the restriction and its premises apply.
 	scope *Scope
-	// operand identifies the referenced input, retaining its full declared Type.
+	// Shared reference retaining its full declared Type.
 	operand *expressions.ReferenceExpression
-	// possibleValues contains the possible non-null inputs, possibly overapproximated.
-	possibleValues value_set.ValueSet
-	// nullPossible records whether null is also an available input.
-	nullPossible bool
-	// premises contains the retained occurrences on which the restriction depends.
+	// Possible inputs, including NULL membership; Type matches operand.Type().
+	inputSet *outcome_set.OutcomeSet
+	// Owned, deduplicated dependencies in first-occurrence order.
 	premises []*Premise
 }
 
-// NewInputDomain checks representation consistency and copies/deduplicates the
-// premise collection in first-occurrence order. All premises must belong to scope.
-// The set's Type must match the operand with outer nullability removed; null is
-// possible only for a nullable operand. Empty and null-only domains are allowed.
-// The caller establishes soundness and supplies all dependencies; construction
-// does not infer a restriction from the premises or certify their truth.
-// Valid immutable inputs are required; nil/unconstructed tokens assert.
+// NewInputDomain converts legacy value/null inputs to a full OutcomeSet.
+// Values must match the operand's non-null Type; NULL requires a nullable operand.
+// Empty and null-only regions are valid. Premises must share scope and are copied
+// and deduplicated by identity. The caller supplies sound inputs and all dependencies.
+// Nil/unconstructed inputs violate preconditions; inconsistent inputs return errors.
 func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, possibleValues value_set.ValueSet, nullPossible bool, premises []*Premise) (*InputDomain, error) {
 	scope.assertConstructed()
 	assertions.NotNilPointer(operand)
@@ -41,6 +38,21 @@ func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, poss
 	}
 	if nullPossible && operand.Type().Nullability() != foundation.MayNull {
 		return nil, fmt.Errorf("scoped_reasoning: non-nullable operand cannot admit null input")
+	}
+	region, err := outcome_set.NewOutcomeSet(operand.Type(), possibleValues, nullPossible)
+	if err != nil {
+		return nil, err
+	}
+	return newInputDomain(scope, operand, region, premises)
+}
+
+// newInputDomain shares region after checking its full Type against operand.
+// It owns the premise slice and rejects foreign scopes without inferring facts.
+func newInputDomain(scope *Scope, operand *expressions.ReferenceExpression, region *outcome_set.OutcomeSet, premises []*Premise) (*InputDomain, error) {
+	scope.assertConstructed()
+	assertions.NotNilPointer(operand)
+	if !operand.Type().EqualsTo(region.Type()) {
+		return nil, fmt.Errorf("%w: input region must match the full operand Type", value_set.ErrIncompatibleTypes)
 	}
 	owned := make([]*Premise, 0, len(premises))
 	seen := make(map[*premiseIdentity]struct{}, len(premises))
@@ -54,20 +66,32 @@ func NewInputDomain(scope *Scope, operand *expressions.ReferenceExpression, poss
 			owned = append(owned, premise)
 		}
 	}
-	return &InputDomain{scope: scope, operand: operand, possibleValues: possibleValues, nullPossible: nullPossible, premises: owned}, nil
+	return &InputDomain{scope: scope, operand: operand, inputSet: region, premises: owned}, nil
 }
 
+// Scope returns the owner of this domain's assumptions.
 func (d *InputDomain) Scope() *Scope { d.assertConstructed(); return d.scope }
+
+// Operand returns the shared reference with its original full Type.
 func (d *InputDomain) Operand() *expressions.ReferenceExpression {
 	d.assertConstructed()
 	return d.operand
 }
 
+// InputSet returns the shared full input region; it may overapproximate runtime inputs.
+func (d *InputDomain) InputSet() *outcome_set.OutcomeSet {
+	d.assertConstructed()
+	return d.inputSet
+}
+
+// PossibleValues returns InputSet().NonNullValues() as a shared legacy view.
 func (d *InputDomain) PossibleValues() value_set.ValueSet {
 	d.assertConstructed()
-	return d.possibleValues
+	return d.inputSet.NonNullValues()
 }
-func (d *InputDomain) NullPossible() bool { d.assertConstructed(); return d.nullPossible }
+
+// NullPossible returns InputSet().IncludesNull() as a legacy view.
+func (d *InputDomain) NullPossible() bool { d.assertConstructed(); return d.inputSet.IncludesNull() }
 
 // Premises returns an owned slice sharing immutable occurrence tokens.
 func (d *InputDomain) Premises() []*Premise {
@@ -75,6 +99,7 @@ func (d *InputDomain) Premises() []*Premise {
 	return append([]*Premise(nil), d.premises...)
 }
 
+// assertConstructed rejects nil/zero domains; shared inputs remain trusted immutable values.
 func (d *InputDomain) assertConstructed() {
 	if d == nil || d.scope == nil {
 		panic("scoped_reasoning: expected constructed InputDomain")

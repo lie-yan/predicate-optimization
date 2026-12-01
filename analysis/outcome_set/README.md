@@ -24,6 +24,6 @@ Set equality is mathematical membership, including the existing NaN and signed-z
 
 The wrapper has no reference identity, scope, premises or rewrite authorization. Future predicate summaries can use two instances for exact True and NULL regions. Contextual domains can use the same representation for possibly overapproximated inputs while retaining their own metadata and soundness obligations. Callers must establish same-operand identity before using set relations as predicate evidence.
 
-Predicate summaries now use this primitive for parallel True/NULL storage. Their legacy constructor and accessors preserve the current supported fragment; extraction, reconstruction, scoped queries and guard admission have not yet migrated to the full outcome APIs.
+Predicate summaries use this primitive for parallel True/NULL storage, and InputDomain uses it for contextual inputs. Extraction and scoped queries operate on full outcome regions. Legacy constructors/accessors preserve the current supported fragment; generalized summary construction, reconstruction migration and nullable guard admission remain later work.
 
 Tests in `tests/` exhaust all Boolean-universe subsets, with and without NULL and with included/excluded storage. Additional fixtures cover full-Type mismatches, float exceptional values, mixed finite/range operations, immutable input sharing and injected failures in every underlying operation.

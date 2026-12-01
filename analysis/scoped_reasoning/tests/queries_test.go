@@ -126,6 +126,12 @@ func checkQueries(t *testing.T, context functioninterfaces.FunctionContext, summ
 	if restricted.Operand() != input.Operand() || restricted.Scope() != input.Scope() || len(restricted.Premises()) != len(result.Premises()) {
 		t.Fatal("restriction changed operand or dependencies")
 	}
+	if !restricted.InputSet().Type().EqualsTo(input.Operand().Type()) || restricted.InputSet().NonNullValues() != restricted.PossibleValues() || restricted.InputSet().IncludesNull() != restricted.NullPossible() {
+		t.Fatal("restricted full input set disagrees with its legacy views")
+	}
+	if !must(restricted.InputSet().IsSubsetOf(input.InputSet())) {
+		t.Fatal("full outcome restriction expanded input")
+	}
 	for i, value := range inputs {
 		contains := restricted.NullPossible()
 		if !value.IsNull() {
@@ -293,8 +299,10 @@ func TestQueriesRejectMismatchedEvidence(t *testing.T) {
 // failingSet injects errors without changing the valid set universe.
 type failingSet struct {
 	value_set.ValueSet
-	emptyError, subsetError, disjointError, intersectError error
-	intersection                                           value_set.ValueSet
+	emptyError, subsetError, intersectError error
+	intersection                            value_set.ValueSet
+	// Zero fails every subset query; otherwise fail the specified outcome check.
+	subsetFailureAt, subsetCalls int
 }
 
 func (s *failingSet) IsEmpty() (bool, error) {
@@ -305,17 +313,66 @@ func (s *failingSet) IsEmpty() (bool, error) {
 }
 
 func (s *failingSet) IsSubsetOf(other value_set.ValueSet) (bool, error) {
-	if s.subsetError != nil {
+	s.subsetCalls++
+	if s.subsetError != nil && (s.subsetFailureAt == 0 || s.subsetCalls == s.subsetFailureAt) {
 		return false, s.subsetError
+	}
+	if wrapped, ok := other.(*derivationFailure); ok {
+		other = wrapped.ValueSet
 	}
 	return s.ValueSet.IsSubsetOf(other)
 }
 
-func (s *failingSet) IsDisjointFrom(other value_set.ValueSet) (bool, error) {
-	if s.disjointError != nil {
-		return false, s.disjointError
+// derivationFailure preserves exact membership while failing False-set derivation.
+type derivationFailure struct {
+	value_set.ValueSet
+	unionError, complementError error
+}
+
+func (s *derivationFailure) Difference(other value_set.ValueSet) (value_set.ValueSet, error) {
+	if wrapped, ok := other.(*derivationFailure); ok {
+		other = wrapped.ValueSet
 	}
-	return s.ValueSet.IsDisjointFrom(other)
+	return s.ValueSet.Difference(other)
+}
+
+func (s *derivationFailure) Union(other value_set.ValueSet) (value_set.ValueSet, error) {
+	if s.unionError != nil {
+		return nil, s.unionError
+	}
+	result, err := s.ValueSet.Union(other)
+	if err != nil {
+		return nil, err
+	}
+	return &derivationFailure{ValueSet: result, complementError: s.complementError}, nil
+}
+
+func (s *derivationFailure) Complement() (value_set.ValueSet, error) {
+	if s.complementError != nil {
+		return nil, s.complementError
+	}
+	return s.ValueSet.Complement()
+}
+
+func TestFalseOutcomeDerivationFailures(t *testing.T) {
+	context := must(testfunctions.NewStandardContext())
+	typ := must(types.NewIntType(types.Int64, foundation.NonNull))
+	ref := reference(typ)
+	original := summaryOf(context, comparison(context, foundation.Equal, ref, literal(must(testbedvalues.NewInteger(typ, 1)))))
+	values := must(finite.NewEquatableValueSet(testbedvalues.ValueFactory{}, typ, []valueinterfaces.Value{must(testbedvalues.NewInteger(typ, 2))}))
+	for _, cause := range []error{value_set.ErrUnsupported, errors.New("outcome derivation failure")} {
+		for _, set := range []*derivationFailure{
+			{ValueSet: original.TrueSet(), unionError: cause},
+			{ValueSet: original.TrueSet(), complementError: cause},
+		} {
+			summary := must(facts.NewPredicateSummary(ref, set, original.NullTruth(), original.Source()))
+			input := must(scoped_reasoning.NewInputDomain(scoped_reasoning.NewScope(), ref, &failingSet{ValueSet: values}, false, nil))
+			proof, err := scoped_reasoning.ProveTruth(summary, input)
+			if _, present := proof.Get(); present || !errors.Is(err, cause) {
+				t.Fatal("False-region derivation lost error or published proof", err)
+			}
+		}
+	}
 }
 
 func (s *failingSet) Intersect(other value_set.ValueSet) (value_set.ValueSet, error) {
@@ -340,7 +397,13 @@ func TestQueriesPropagateErrorsAndAssertPreconditions(t *testing.T) {
 	input := must(scoped_reasoning.NewInputDomain(scope, ref, possible, false, nil))
 	sentinel := errors.New("set failure")
 	for _, cause := range []error{value_set.ErrUnsupported, sentinel} {
-		for _, set := range []*failingSet{{ValueSet: possible, emptyError: cause}, {ValueSet: possible, subsetError: cause}, {ValueSet: possible, disjointError: cause}} {
+		// Mixed inputs reach each of the True, NULL and False subset checks.
+		for _, set := range []*failingSet{
+			{ValueSet: possible, emptyError: cause},
+			{ValueSet: possible, subsetError: cause, subsetFailureAt: 1},
+			{ValueSet: possible, subsetError: cause, subsetFailureAt: 2},
+			{ValueSet: possible, subsetError: cause, subsetFailureAt: 3},
+		} {
 			bad := must(scoped_reasoning.NewInputDomain(scope, ref, set, false, nil))
 			result, err := scoped_reasoning.ProveTruth(summary, bad)
 			if _, present := result.Get(); present || !errors.Is(err, cause) {

@@ -88,6 +88,10 @@ func TestInputDomainOwnershipAndScope(t *testing.T) {
 	if domain.Scope() != scope || domain.Operand() != operand || domain.PossibleValues() != possible || !domain.NullPossible() || operand.Type() != typ {
 		t.Fatal("immutable inputs or nullability changed")
 	}
+	region := domain.InputSet()
+	if region != domain.InputSet() || region.Type() != typ || region.NonNullValues() != possible || !region.IncludesNull() {
+		t.Fatal("stored outcome region lost identity, Type or legacy-view sharing")
+	}
 	foreign := must(scoped_reasoning.NewScope().RegisterPremise(expression))
 	if _, err := scoped_reasoning.NewInputDomain(scope, operand, possible, false, []*scoped_reasoning.Premise{foreign}); err == nil {
 		t.Fatal("foreign scope premise accepted")
@@ -178,7 +182,7 @@ func TestScopedRepresentationsPreconditions(t *testing.T) {
 		_, _ = scoped_reasoning.NewInputDomain(scope, operand, (*finite.EquatableValueSet)(nil), false, nil)
 	})
 	for _, bad := range []*scoped_reasoning.InputDomain{nil, {}} {
-		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.PossibleValues() }, func() { bad.NullPossible() }, func() { bad.Premises() }} {
+		for _, call := range []func(){func() { bad.Scope() }, func() { bad.Operand() }, func() { bad.PossibleValues() }, func() { bad.InputSet() }, func() { bad.NullPossible() }, func() { bad.Premises() }} {
 			expectAssertion(t, call)
 		}
 	}

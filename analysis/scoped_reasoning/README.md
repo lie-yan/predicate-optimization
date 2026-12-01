@@ -4,13 +4,15 @@ Package `scoped_reasoning` records **where an assumption applies** and **which r
 
 The package comment and exported declarations provide Go API documentation. This README explains their relationships and intended use.
 
+`InputDomain.InputSet()` exposes the shared full input region. `PossibleValues()` and `NullPossible()` remain derived compatibility views; their state is not stored separately. `NewInputDomain` keeps its legacy signature during migration and converts its value/null inputs to an OutcomeSet. Restriction queries retain their computed OutcomeSet directly through private construction. Neither the representation nor its constructor establishes the soundness of contextual assumptions.
+
 ## Concepts and relationships
 
 | Type | Meaning | Current responsibility |
 | --- | --- | --- |
 | `Scope` | Identity of one reasoning context | Separates assumptions and registers premise occurrences. |
 | `Premise` | Identity of a retained Boolean expression occurrence | Records the expression and its scope. |
-| `InputDomain` | Possible inputs under specified assumptions | Carries values, null possibility and premise dependencies. |
+| `InputDomain` | Possible inputs under specified assumptions | Carries a full OutcomeSet and premise dependencies. |
 | `ScopedConclusion` | Evidence relative to an input domain | Records uniform truth, a conditional restriction or unreachable inputs, with dependencies. |
 
 ```mermaid
@@ -124,45 +126,19 @@ The package functions in [queries.go](queries.go) consume an exact `facts.Predic
 
 ### ProveTruth: test whether every possible input agrees
 
-Let `D` be `input.PossibleValues()` and `T` be `summary.TrueSet()`. Both contain only non-null values. The exact summary guarantees that the predicate is true inside `T` and false outside `T` for non-null inputs. Its separate `NullTruth()` describes the result when the operand is NULL.
+Let `D = input.InputSet()`, `T = summary.TrueOutcomeSet()` and `N = summary.NullOutcomeSet()`. These regions include NULL-input membership. False inputs are `F = U − (T ∪ N)` in the operand's declared universe.
 
-The implementation first checks operand compatibility, then follows this process:
+After checking operand identity and full Type, the query follows this order:
 
-```mermaid
-flowchart TB
-    START["<b>ProveTruth</b><br/>Check matching operand and full Type"]
-    EMPTY{"<b>D is empty?</b>"}
-    NULLONLY{"<b>NULL input possible?</b>"}
-    UNREACH["<b>Unreachable</b><br/>Keep input premises"]
-    NULLTRUTH["<b>KnownTruth</b><br/>Use summary.NullTruth()"]
-    SUBSET{"<b>D is a subset of T?</b>"}
-    DISJOINT{"<b>D is disjoint from T?</b>"}
-    YES["<b>Candidate True</b>"]
-    NO["<b>Candidate False</b>"]
-    AGREE{"<b>NULL absent or agrees?</b>"}
-    KNOWN["<b>KnownTruth</b><br/>Keep candidate and input premises"]
-    ABSENT["<b>Absent conclusion</b><br/>No uniform truth established"]
+1. If D is empty, return Unreachable with the input premises.
+2. If D is a subset of T, return KnownTruth(True).
+3. If D is a subset of N, return KnownTruth(Null).
+4. Derive F and test whether D is a subset of F; if so, return KnownTruth(False).
+5. Otherwise return an absent conclusion.
 
-    START --> EMPTY
-    EMPTY -->|Yes| NULLONLY
-    NULLONLY -->|No| UNREACH
-    NULLONLY -->|Yes| NULLTRUTH
-    EMPTY -->|No| SUBSET
-    SUBSET -->|Yes| YES
-    SUBSET -->|No| DISJOINT
-    DISJOINT -->|Yes| NO
-    DISJOINT -->|No| ABSENT
-    YES --> AGREE
-    NO --> AGREE
-    AGREE -->|Yes| KNOWN
-    AGREE -->|No| ABSENT
-```
+Set-operation errors propagate immediately. The initial emptiness check prevents vacuous truth proofs, and False excludes both True and NULL outcomes. F is constructed only when the earlier checks do not prove a uniform result.
 
-Set-query errors return immediately; they are omitted from the diagram for readability. The empty-domain check precedes subset/disjoint checks so that empty inputs yield Unreachable rather than an arbitrary vacuous True or False.
-
-For `x < 20` with non-null inputs `{1, 3}`, every input lies in the true region, so the answer is KnownTruth(True). With `{30}`, the sets are disjoint, so the answer is KnownTruth(False). With `{1, 30}`, the inputs disagree and the answer is absent.
-
-If `x` is nullable and the domain contains `{1}` plus NULL, the non-null candidate is True but the null-input result is Null. There is no uniform result. If only NULL is possible, the result is KnownTruth(Null). A nullable declared Type alone does not force that comparison: `input.NullPossible()` determines whether NULL is possible in this particular scope.
+For `x < 20`, inputs `{1, 3}` prove True, `{30}` proves False, and `{1, 30}` has no uniform result. Inputs `{1, NULL}` likewise have no uniform result; `{NULL}` proves Null. An empty input region is Unreachable. NULL membership belongs to the contextual input set; the reference keeps its original nullable Type.
 
 The proof copies the input dependencies. It does not add the analyzed predicate as a premise, because it has established the outcome without assuming that predicate true. If the domain overapproximates actual inputs, an absent proof over that larger domain does not establish variation over the actual inputs.
 
@@ -173,30 +149,28 @@ The condition premise supplies the additional assumption: this particular occurr
 With the same notation as above, the new domain is:
 
 ```text
-PossibleValues = D intersect T
-NullPossible   = input.NullPossible AND (summary.NullTruth == True)
-Premises       = input.Premises followed by condition, deduplicated by identity
+InputSet = D intersect T
+Premises = input.Premises followed by condition, deduplicated by identity
 ```
 
 ```mermaid
 flowchart TB
     START["<b>RestrictToTrue</b><br/>Check operand, condition scope and source"]
-    VALUES["<b>Intersect non-null values</b><br/>D intersect T"]
-    NULLS["<b>Determine null possibility</b><br/>Keep NULL only if its outcome is True"]
+    VALUES["<b>Intersect full outcome sets</b><br/>D intersect T, including NULL membership"]
     DEPS["<b>Retain dependencies</b><br/>Input premises plus condition occurrence"]
     DOMAIN["<b>Construct InputDomain</b><br/>Same scope and original operand"]
     EMPTY{"<b>No values and no NULL?</b>"}
     UNREACH["<b>Unreachable</b><br/>Keep all dependencies"]
     RESULT["<b>RestrictedDomain</b><br/>Keep new domain and all dependencies"]
 
-    START --> VALUES --> NULLS --> DEPS --> DOMAIN --> EMPTY
+    START --> VALUES --> DEPS --> DOMAIN --> EMPTY
     EMPTY -->|Yes| UNREACH
     EMPTY -->|No| RESULT
 ```
 
 As with ProveTruth, errors propagate rather than becoming a successful conclusion. For `x < 20`, starting with `{1, 30}` plus NULL produces `{1}` with `NullPossible = false`: false and NULL predicate results do not pass. The reference still has its original nullable Type; the restriction is local to the domain.
 
-NULL is not always removed. For `(x < 20) OR true`, the null-input result is True, so a previously possible NULL remains possible. For `(x < 20) AND false`, no input passes. These outcomes come from `summary.NullTruth()` and `summary.TrueSet()`, without evaluating expressions in the query.
+NULL is not always removed. For `(x < 20) OR true`, the null-input result is True, so a previously possible NULL remains possible. For `(x < 20) AND false`, no input passes. These outcomes come from intersection with `summary.TrueOutcomeSet()`, without evaluating expressions in the query.
 
 The condition dependency remains even if the value set is unchanged or empty. In particular, Unreachable from a restriction does not mean the predicate was uniformly false: a null-only domain restricted by `x < 20` is also unreachable, although the predicate's result there is Null.
 

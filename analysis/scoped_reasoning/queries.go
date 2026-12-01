@@ -4,68 +4,73 @@ import (
 	"fmt"
 
 	"github.com/lie-yan/predicate-optimization/analysis/facts"
+	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	"github.com/lie-yan/predicate-optimization/foundation"
 )
 
-// ProveTruth proves a uniform predicate result over the supplied possible inputs.
-// An absent result means no uniform truth was established, not SQL NULL or an
-// unsupported operation. Empty inputs yield Unreachable. Set-operation errors
-// propagate. The conclusion depends on every input premise, not on assuming the
-// analyzed predicate true. Required inputs must be constructed and immutable.
+// ProveTruth tests whether the full input region lies in one outcome region.
+// Empty inputs yield Unreachable; uniform inputs yield KnownTruth, including NULL.
+// Absence means no uniform result was proved. Conclusions retain all input premises
+// without assuming the predicate true. Inputs must be constructed, immutable and
+// describe the same operand/full Type; association and set-operation errors propagate.
 func ProveTruth(summary *facts.PredicateSummary, input *InputDomain) (foundation.Optional[ScopedConclusion], error) {
 	absent := foundation.Optional[ScopedConclusion]{}
 	if err := checkOperand(summary, input); err != nil {
 		return absent, err
 	}
 	conclusion := ScopedConclusion{summary: summary, input: input, premises: input.Premises()}
-	empty, err := input.PossibleValues().IsEmpty()
+	region := input.InputSet()
+	empty, err := region.IsEmpty()
 	if err != nil {
 		return absent, err
 	}
 	if empty {
-		// No non-null inputs: distinguish unreachable inputs from a known null-input outcome.
-		if !input.NullPossible() {
-			conclusion.kind = Unreachable
-		} else {
-			conclusion.kind = KnownTruth
-			conclusion.truth = summary.NullTruth()
-		}
+		conclusion.kind = Unreachable
 		return foundation.Some(conclusion), nil
 	}
-
-	// A total, two-valued non-null summary is uniform exactly on subsets of
-	// its true region or regions disjoint from it.
-	subset, err := input.PossibleValues().IsSubsetOf(summary.TrueSet())
-	if err != nil {
-		return absent, err
-	}
-	truth := foundation.True
-	if !subset {
-		disjoint, err := input.PossibleValues().IsDisjointFrom(summary.TrueSet())
+	// Empty inputs were handled first, so subset evidence proves a unique truth.
+	for _, outcome := range []struct {
+		set   *outcome_set.OutcomeSet
+		truth foundation.TruthValue
+	}{{summary.TrueOutcomeSet(), foundation.True}, {summary.NullOutcomeSet(), foundation.Null}} {
+		subset, err := region.IsSubsetOf(outcome.set)
 		if err != nil {
 			return absent, err
 		}
-		if !disjoint {
-			return absent, nil
+		if subset {
+			conclusion.kind = KnownTruth
+			conclusion.truth = foundation.Some(outcome.truth)
+			return foundation.Some(conclusion), nil
 		}
-		truth = foundation.False
 	}
-	// A possible null input must agree with the result for all non-null inputs.
-	if nullTruth, _ := summary.NullTruth().Get(); input.NullPossible() && nullTruth != truth {
+	// False is the complement of both True and NULL, not merely of True.
+	notFalse, err := summary.TrueOutcomeSet().Union(summary.NullOutcomeSet())
+	if err != nil {
+		return absent, err
+	}
+	falseSet, err := notFalse.Complement()
+	if err != nil {
+		return absent, err
+	}
+	subset, err := region.IsSubsetOf(falseSet)
+	if err != nil {
+		return absent, err
+	}
+	if !subset {
 		return absent, nil
 	}
 	conclusion.kind = KnownTruth
-	conclusion.truth = foundation.Some(truth)
+	conclusion.truth = foundation.Some(foundation.False)
 	return foundation.Some(conclusion), nil
 }
 
-// RestrictToTrue describes contextual inputs where the predicate is true.
-// condition must identify a same-scope occurrence structurally equal to the
-// summary source. Its identity is retained even if the restriction is empty or
-// unchanged. The caller associates the token with the actual retained occurrence.
-// Success always returns a conclusion: RestrictedDomain or Unreachable. This is
-// a conditional restriction, not an equivalent replacement for the predicate.
+// RestrictToTrue intersects the full input region with the predicate's True region.
+// condition must identify a same-scope occurrence equal to the summary source;
+// the caller binds it to the retained occurrence. Success yields RestrictedDomain
+// or Unreachable, retaining input dependencies and condition even for empty or
+// unchanged regions. Association and set-operation errors propagate. The result
+// is conditional analysis, not rewrite authorization.
 func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, condition *Premise) (ScopedConclusion, error) {
 	if err := checkOperand(summary, input); err != nil {
 		return ScopedConclusion{}, err
@@ -79,14 +84,12 @@ func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, conditi
 	}
 
 	// Restriction keeps only true inputs; SQL false and null outcomes do not pass.
-	possible, err := input.PossibleValues().Intersect(summary.TrueSet())
+	possible, err := input.InputSet().Intersect(summary.TrueOutcomeSet())
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
-	nullTruth, _ := summary.NullTruth().Get()
-	nullPossible := input.NullPossible() && nullTruth == foundation.True
 	premises := append(input.Premises(), condition)
-	restricted, err := NewInputDomain(input.Scope(), input.Operand(), possible, nullPossible, premises)
+	restricted, err := newInputDomain(input.Scope(), input.Operand(), possible, premises)
 	if err != nil {
 		return ScopedConclusion{}, err
 	}
@@ -96,7 +99,7 @@ func RestrictToTrue(summary *facts.PredicateSummary, input *InputDomain, conditi
 		return ScopedConclusion{}, err
 	}
 	// Even unreachability is conditional on retaining the source premise.
-	if empty && !nullPossible {
+	if empty {
 		conclusion.kind = Unreachable
 	} else {
 		conclusion.kind = RestrictedDomain

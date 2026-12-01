@@ -42,60 +42,70 @@ type ConjunctCertificate struct {
 // restriction conclusion, not absent evidence. Malformed associations return
 // ErrInvalidReplacement. No replacement or completed rewrite is produced.
 func (a *RewriteAttempt) NewConjunctCertificate(context RewriteContext, target expressions.Expression, trueEvidence, nullEvidence foundation.Optional[scoped_reasoning.ScopedConclusion]) (*ConjunctCertificate, error) {
+	if err := a.checkConjunctEvidence(context, target, trueEvidence, nullEvidence); err != nil {
+		return nil, err
+	}
+	trueProof, _ := trueEvidence.Get()
+	nullProof, _ := nullEvidence.Get()
+	return &ConjunctCertificate{owner: a, path: context.Path.Clone(), target: target, trueProof: trueProof, nullProof: nullProof}, nil
+}
+
+// checkConjunctEvidence rechecks immutable proof associations without provider or set queries.
+func (a *RewriteAttempt) checkConjunctEvidence(context RewriteContext, target expressions.Expression, trueEvidence, nullEvidence foundation.Optional[scoped_reasoning.ScopedConclusion]) error {
 	if a == nil || context.Attempt != a || a.original == nil || assertions.IsNil(target) {
-		return nil, invalidAcceptance("certificate requires a constructed owner and target")
+		return invalidAcceptance("certificate requires a constructed owner and target")
 	}
 	nullRestriction, nullable := a.nullRestriction.Get()
 	if !nullable || a.guard.Expression.Type().Nullability() != foundation.MayNull {
-		return nil, invalidAcceptance("certificate requires a nullable guard")
+		return invalidAcceptance("certificate requires a nullable guard")
 	}
 	if err := a.checkRetainedGuard(a.source); err != nil {
-		return nil, err
+		return err
 	}
 	if err := checkConjunct(a.source, context.Path, target); err != nil {
-		return nil, err
+		return err
 	}
 	if a.guard.Path.IsPrefixOf(context.Path) || context.Path.IsPrefixOf(a.guard.Path) {
-		return nil, invalidAcceptance("certificate changes the protected guard occurrence")
+		return invalidAcceptance("certificate changes the protected guard occurrence")
 	}
 	if _, ok := target.Type().(*types.BoolType); !ok {
-		return nil, invalidAcceptance("certificate target must be Boolean")
+		return invalidAcceptance("certificate target must be Boolean")
 	}
 	trueProof, present := trueEvidence.Get()
 	if !present {
-		return nil, invalidAcceptance("missing guard-True evidence")
+		return invalidAcceptance("missing guard-True evidence")
 	}
 	if err := a.checkBranchProof(trueProof, target, a.input, foundation.True); err != nil {
-		return nil, err
+		return err
 	}
 	truth, known := trueProof.Truth().Get()
 	if trueProof.Kind() != scoped_reasoning.KnownTruth || !known || truth != foundation.True {
-		return nil, invalidAcceptance("guard-True evidence must prove target True")
+		return invalidAcceptance("guard-True evidence must prove target True")
 	}
 	nullProof, present := nullEvidence.Get()
 	if !present {
-		return nil, invalidAcceptance("missing guard-NULL evidence")
+		return invalidAcceptance("missing guard-NULL evidence")
 	}
 	if nullRestriction.Kind() == scoped_reasoning.Unreachable {
 		if err := a.checkBranchProof(nullProof, a.guard.Expression, a.original, foundation.Null); err != nil {
-			return nil, err
+			return err
 		}
 		if nullProof.Kind() != scoped_reasoning.Unreachable || nullProof.Summary() != a.guard.Summary {
-			return nil, invalidAcceptance("NULL evidence must prove this guard branch unreachable")
+			return invalidAcceptance("NULL evidence must prove this guard branch unreachable")
 		}
 	} else {
 		nullInput, present := nullRestriction.RestrictedDomain().Get()
 		if !present {
-			return nil, invalidAcceptance("missing guard-NULL domain")
+			return invalidAcceptance("missing guard-NULL domain")
 		}
 		if err := a.checkBranchProof(nullProof, target, nullInput, foundation.Null); err != nil {
-			return nil, err
+			return err
 		}
 		if nullProof.Kind() != scoped_reasoning.KnownNonFalse || nullProof.Summary() != trueProof.Summary() {
-			return nil, invalidAcceptance("NULL evidence must prove the same target non-False")
+			return invalidAcceptance("NULL evidence must prove the same target non-False")
 		}
 	}
-	return &ConjunctCertificate{owner: a, path: context.Path.Clone(), target: target, trueProof: trueProof, nullProof: nullProof}, nil
+	return nil
 }
 
 // checkBranchProof binds evidence to the full operand, exact source and labeled domain.

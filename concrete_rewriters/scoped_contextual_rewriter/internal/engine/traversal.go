@@ -11,6 +11,7 @@ import (
 )
 
 // Rewrite derives a tentative complete region under this attempt's one guard.
+// It dispatches by guard nullability and validates completion before assigning ownership.
 // It does not create nested owners, accept the candidate or publish a replacement.
 func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	assertions.NotNilPointer(a)
@@ -21,12 +22,21 @@ func (a *RewriteAttempt) Rewrite() (RewriteResult, error) {
 	if err := a.checkRetainedGuard(a.source); err != nil {
 		return RewriteResult{}, err
 	}
-	result, err := a.Visit(a.source, RewriteContext{Attempt: a})
+	var result RewriteResult
+	var err error
+	if a.guard.Expression.Type().Nullability() == foundation.MayNull {
+		result, err = a.RewriteConjuncts()
+		if err == nil {
+			err = a.checkNullableResult(result)
+		}
+	} else {
+		result, err = a.Visit(a.source, RewriteContext{Attempt: a})
+	}
 	if err != nil {
 		return RewriteResult{}, err
 	}
 	// Mark completion after all child rollback has finished; result storage remains private.
-	// Visit and NewRewriteResult alone produce tentative, unpublished subtrees.
+	// Visit, RewriteConjuncts and NewRewriteResult alone produce tentative subtrees.
 	result.owner = a
 	return result, nil
 }

@@ -72,8 +72,8 @@ func TestNullableAttemptBranchesAndCertificateOwnership(t *testing.T) {
 	if certificate.Path().EqualsTo(second.Path()) {
 		t.Fatal("shared target occurrences collapsed")
 	}
-	if _, err := a.Rewrite(); !errors.Is(err, rewriter.ErrInvalidReplacement) {
-		t.Fatal("nullable Rewrite enabled", err)
+	if _, err := a.Rewrite(); err != nil {
+		t.Fatal("nullable Rewrite failed", err)
 	}
 	if _, err := a.Visit(a.Source(), engine.RewriteContext{Attempt: a}); !errors.Is(err, rewriter.ErrInvalidReplacement) {
 		t.Fatal("nullable Visit enabled", err)
@@ -85,7 +85,7 @@ func TestNullableAttemptBranchesAndCertificateOwnership(t *testing.T) {
 		t.Fatal("nullable ordinary step enabled", err)
 	}
 	if _, err := a.Accept(engine.NewRewriteResult(a.Source(), nil)); !errors.Is(err, rewriter.ErrInvalidReplacement) {
-		t.Fatal("nullable publication enabled", err)
+		t.Fatal("incomplete nullable result published", err)
 	}
 }
 

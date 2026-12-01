@@ -219,7 +219,7 @@ Both evidence arguments must be present and contain constructed conclusions. Mis
 
 `RewriteConjuncts` builds a tentative nullable region in stored order. It first attempts whole-conjunct neutralization, then descends only through AND nodes. A declined NOT, OR or call remains whole. The guard and its ancestors remain protected from substitution, and rebuilt AND nodes retain their arity and order after the existing changed-children check. Rejected rebuilds discard their child evidence; errors return no partial tree or steps. Neutral True literals remain for a separate cleanup pass.
 
-The dedicated route does not mark its result complete or authorize publication. Nullable attempts remain rejected by `Rewrite`, unrestricted `Visit`, `ProveLiteral`, ordinary `NewStep` and `Accept`. Final acceptance follows in B.5; public guard selection remains Bool! only.
+`Rewrite` dispatches nullable attempts to `RewriteConjuncts` and validates the whole result before marking it complete. Calling `RewriteConjuncts` directly still returns tentative evidence that `Accept` rejects. Unrestricted `Visit`, `ProveLiteral` and ordinary `NewStep` continue to reject nullable attempts. Public guard selection remains Bool! only; internal nullable completion and acceptance are available for tests and later selection integration.
 
 ## Proving a constant at one occurrence
 
@@ -377,7 +377,7 @@ For example, a later proof that a `Bool?` target is always true must produce `Tr
 
 ## Private occurrence-aware traversal
 
-Attempt traversal connects the helpers through `RewriteAttempt.Rewrite()` and `Visit(source, context)`. The result is a tentative complete region plus retained evidence. The public callback now invokes this traversal and publishes its result only after Accept succeeds.
+For Bool! guards, attempt traversal connects the helpers through `RewriteAttempt.Rewrite()` and `Visit(source, context)`. Nullable attempts use the AND-only route described above. The result is a tentative complete region plus retained evidence. The public callback now invokes this traversal and publishes its result only after Accept succeeds.
 
 At each original occurrence, traversal follows this order:
 
@@ -487,7 +487,9 @@ flowchart LR
 | Equal or enlarged candidate assembled outside the recorded traversal | Contract error: equivalence alone supplies no construction evidence. |
 | Combining two attempts to delete each other's guard | Contract error: neither premise remains justified. |
 
-Acceptance repeats no scalar extraction, set reasoning, provider queries or evaluation. It checks attempt associations, result Type, retained guard and completing owner; local step validation has already occurred during the encapsulated traversal. It then applies `Improves`. The current traversal never grows a valid candidate; separate policy tests cover the larger-measure rejection policy. No partly rebuilt result escapes on an error.
+Acceptance repeats no scalar extraction, set reasoning, provider queries or evaluation. It checks attempt associations, result Type, retained guard and completing owner. Nullable attempts additionally validate their original inputs and both independently labeled restrictions. Each nullable step must carry its own two-branch certificate, exact source occurrence and exact-Type True replacement, with no ordinary uniform-substitution conclusion.
+
+Before nullable completion and again at acceptance, the engine matches the candidate against the recorded steps in traversal order. Changed leaves must be the certified replacements; changed ancestors must preserve AND structure, arity and Types. Missing, duplicate, overlapping, unused or foreign evidence is an error. These checks run before `Improves`, so a smaller or unchanged candidate cannot bypass proof validation. Bool! traversal retains its existing construction checks. Acceptance then applies `Improves`. The current traversal never grows a valid candidate; separate policy tests cover the larger-measure rejection policy. No partly rebuilt result escapes on an error.
 
 ## Public traversal and fallback
 
@@ -633,7 +635,7 @@ The example uses the standard testbed provider and stable complete bindings. Pro
 | [Shared cleanup.go](../internal/boolean_cleanup/cleanup.go) | Typed truth literals and local Boolean cleanup called directly by the engine. |
 | [Shared cleanup](../internal/boolean_cleanup/cleanup.go), [eligibility](../internal/boolean_cleanup/eligibility.go) | Single implementation of Boolean identities and their evaluation checks. |
 
-[Internal engine tests](tests/engine/) live separately from implementation under `tests/engine/`. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable exclusions, provider failures, omission boundaries and unchanged/unreachable restrictions.
+[Internal engine tests](tests/engine/) normally live under `tests/engine/`. The private-state fault tests in `internal/engine/conjunct_acceptance_test.go` deliberately corrupt completed records to exercise publication checks inaccessible through ordinary accessors. [Public tests](tests/scoped_contextual_rewriter_test.go) remain under `tests/`. Fixtures cover independent paths and identities, complete-candidate summaries, nullable exclusions, provider failures, omission boundaries and unchanged/unreachable restrictions.
 
 From the repository root:
 
@@ -650,4 +652,4 @@ General optimizer orchestration, bounded-work fallback, and live Milvus compatib
 
 ### Outcome-labeled dependencies
 
-Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Scoped `RestrictToOutcome` is available for independent alternative branches, but public selection and acceptance still require declared Bool! guards. This representation change does not enable nullable guard rewrites.
+Input domains and scoped conclusions retain `OutcomeAssumption` records. The existing engine requires exactly its own guard occurrence labeled True, together with the original input-domain association; False/NULL-labeled evidence cannot be reused as a guard-True proof. Nullable attempts retain independent True/NULL restrictions and use conjunct certificates at completion and acceptance. Public selection still requires declared Bool! guards, so nullable public rewrites remain disabled.

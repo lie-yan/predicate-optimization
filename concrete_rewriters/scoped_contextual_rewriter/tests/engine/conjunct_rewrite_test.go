@@ -77,7 +77,7 @@ func TestNullableConjunctTraversalSemantics(t *testing.T) {
 			a := nullableAttempt(t, rule, tc.source, tc.path)
 			before := expressions.PrettyPrint(tc.source)
 			calls := provider.evaluations
-			result := must(a.RewriteConjuncts())
+			result := must(a.Rewrite())
 			if provider.evaluations != calls || expressions.PrettyPrint(tc.source) != before {
 				t.Fatal("optimization evaluated or mutated source")
 			}
@@ -93,8 +93,8 @@ func TestNullableConjunctTraversalSemantics(t *testing.T) {
 					t.Fatal("nullable step used uniform substitution evidence")
 				}
 			}
-			if accepted, err := a.Accept(result); !errors.Is(err, rewriter.ErrInvalidReplacement) {
-				t.Fatal("nullable result published", accepted, err)
+			if accepted, present := must(a.Accept(result)).Get(); !present || accepted != result.Expression() {
+				t.Fatal("complete nullable result was not accepted")
 			}
 			evaluator := interpreter.NewExpressionInterpreterWithFunctionContext(testbedvalues.ValueFactory{}, provider)
 			values := []valueinterfaces.Value{must(testbedvalues.NewNull(typ))}
@@ -176,7 +176,7 @@ func TestNullableConjunctErrorsAndOmissionAdmission(t *testing.T) {
 				}
 				return provider.FunctionContext.Metadata(handle)
 			}
-			result, err := a.RewriteConjuncts()
+			result, err := a.Rewrite()
 			if stage == "omission refusal" {
 				if err != nil || len(result.Steps()) != 1 || result.Expression().ChildAt(2) != later {
 					t.Fatal("omission refusal lost sibling or rewrote target", err)
@@ -299,7 +299,10 @@ func TestConjunctProofChecksNonNullInputsInNullBranch(t *testing.T) {
 		if present != emptyNull {
 			t.Fatal("non-False obligation ignored non-null NULL-producing inputs")
 		}
-		result := must(a.RewriteConjuncts())
+		result := must(a.Rewrite())
+		if _, accepted := must(a.Accept(result)).Get(); accepted != emptyNull {
+			t.Fatal("acceptance disagrees with the NULL branch obligation")
+		}
 		if emptyNull {
 			if proof.Steps()[0].Certificate.NullProof().Kind() != scoped_reasoning.Unreachable || proof.Expression().Type() != target.Type() {
 				t.Fatal("empty NULL evidence or Bool! target Type lost")

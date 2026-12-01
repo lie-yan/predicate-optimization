@@ -105,30 +105,19 @@ func (a *RewriteAttempt) ProveConjunct(source expressions.Expression, context Re
 // exact-Type True literal. The caller must first establish omission eligibility.
 // This creates tentative evidence only; it cannot complete or publish a rewrite.
 func (a *RewriteAttempt) NewConjunctStep(context RewriteContext, source, after expressions.Expression, certificate *ConjunctCertificate) (RewriteStep, error) {
-	if a == nil || context.Attempt != a || certificate == nil || certificate.owner != a || certificate.target != source || !certificate.path.EqualsTo(context.Path) || assertions.IsNil(source) || assertions.IsNil(after) {
-		return RewriteStep{}, invalidAcceptance("conjunct step disagrees with its certificate occurrence")
+	if context.Attempt != a {
+		return RewriteStep{}, invalidAcceptance("foreign conjunct step owner")
 	}
-	if err := checkConjunct(a.source, context.Path, source); err != nil {
+	step := RewriteStep{Kind: NullableConjunctNeutralization, Path: context.Path.Clone(), Source: source, Before: source, After: after, Certificate: certificate}
+	if err := a.checkConjunctStep(step); err != nil {
 		return RewriteStep{}, err
 	}
-	boolean, ok := source.Type().(*types.BoolType)
-	if !ok || !source.Type().EqualsTo(after.Type()) {
-		return RewriteStep{}, invalidAcceptance("conjunct replacement changed Type")
-	}
-	expected, err := boolean_cleanup.TruthLiteral(a.rule.factory, boolean, foundation.True)
-	if err != nil {
-		return RewriteStep{}, err
-	}
-	literal, ok := after.(*expressions.LiteralExpression)
-	if !ok || !literal.EqualsTo(expected) {
-		return RewriteStep{}, invalidAcceptance("conjunct replacement must be True")
-	}
-	return RewriteStep{Kind: NullableConjunctNeutralization, Path: context.Path.Clone(), Source: source, Before: source, After: after, Certificate: certificate}, nil
+	return step, nil
 }
 
 // RewriteConjuncts builds a tentative nullable region through AND ancestors only.
 // It retains the guard and grouping, performs no neutral-literal cleanup, and does
-// not mark the result complete. Nullable final acceptance remains disabled.
+// not mark the result complete; use Rewrite for a result eligible for acceptance.
 func (a *RewriteAttempt) RewriteConjuncts() (RewriteResult, error) {
 	if a == nil || a.original == nil {
 		return RewriteResult{}, invalidAcceptance("expected constructed nullable attempt")

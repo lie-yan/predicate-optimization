@@ -91,6 +91,33 @@ func (a valueArray) union(b valueArray) valueArray {
 	return result
 }
 
+// intersectionSize counts shared normalized entries without allocating a result.
+func (a valueArray) intersectionSize(b valueArray) int {
+	shared := 0
+	if !a.ordered {
+		for _, v := range a.values {
+			if b.contains(v) {
+				shared++
+			}
+		}
+		return shared
+	}
+	i, j := 0, 0
+	for i < len(a.values) && j < len(b.values) {
+		switch c := compareOrderedValues(a.values[i], b.values[j]); {
+		case c < 0:
+			i++
+		case c > 0:
+			j++
+		default:
+			shared++
+			i++
+			j++
+		}
+	}
+	return shared
+}
+
 func (a valueArray) intersect(b valueArray) valueArray {
 	result := valueArray{ordered: a.ordered, values: make([]valueinterfaces.Value, 0, min(len(a.values), len(b.values)))}
 	if !a.ordered {

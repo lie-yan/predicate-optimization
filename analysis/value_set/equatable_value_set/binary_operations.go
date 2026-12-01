@@ -79,6 +79,10 @@ func (s *EquatableValueSet) Difference(other value_set.ValueSet) (value_set.Valu
 	}
 	switch right := other.(type) {
 	case *EquatableValueSet:
+		if s == right {
+			// Preserve the factory and ordering without constructing a difference buffer.
+			return &EquatableValueSet{factory: s.factory, typ: s.typ, elements: valueArray{ordered: s.elements.ordered}, isInclusion: true}, nil
+		}
 		// A \ B = A intersect complement(B); the temporary view is immutable.
 		complement := &EquatableValueSet{factory: s.factory, typ: right.typ, elements: right.elements, isInclusion: !right.isInclusion}
 		return intersectEquatable(s, complement), nil
@@ -105,6 +109,27 @@ func (s *EquatableValueSet) IsSubsetOf(other value_set.ValueSet) (bool, error) {
 }
 
 func (s *EquatableValueSet) IsDisjointFrom(other value_set.ValueSet) (bool, error) {
+	s.assertConstructed()
+	assertions.NotNil(other)
+	if !s.typ.EqualsTo(other.Type()) {
+		return false, fmt.Errorf("%w: intersect", value_set.ErrIncompatibleTypes)
+	}
+	if right, ok := other.(*EquatableValueSet); ok {
+		shared := s.elements.intersectionSize(right.elements)
+		switch {
+		case s.isInclusion && right.isInclusion:
+			return shared == 0, nil
+		case s.isInclusion:
+			return shared == len(s.elements.values), nil
+		case right.isInclusion:
+			return shared == len(right.elements.values), nil
+		default:
+			// Two exclusions are disjoint exactly when their union covers the universe.
+			count := uint64(len(s.elements.values)) + uint64(len(right.elements.values)) - uint64(shared)
+			return coversUniverse(s.typ, count)
+		}
+	}
+	// Retain mixed-representation dispatch and its provider/error behavior.
 	intersection, err := s.Intersect(other)
 	if err != nil {
 		return false, err

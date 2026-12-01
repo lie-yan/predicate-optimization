@@ -22,12 +22,45 @@ type PredicateSummary struct {
 	operand *expressions.ReferenceExpression
 	// trueSet contains all operand inputs producing True, including NULL when applicable.
 	trueSet *outcome_set.OutcomeSet
-	// nullSet contains all operand inputs producing NULL; currently empty or null-only.
+	// nullSet contains all operand inputs producing NULL, including non-null inputs.
 	nullSet *outcome_set.OutcomeSet
 	// resultType preserves the source predicate's Boolean type, including its declared nullability.
 	resultType *types.BoolType
 	// source retains the original predicate expression described by this summary.
 	source expressions.Expression
+}
+
+// NewPredicateSummaryFromOutcomes shares exact True and NULL input regions.
+// Both must match the operand's full Type and be disjoint. A Bool! source requires
+// an empty NULL region; Bool? may have one. Set errors propagate without a summary.
+// Inputs must be constructed and immutable; semantic exactness belongs to the producer.
+func NewPredicateSummaryFromOutcomes(operand *expressions.ReferenceExpression, trueSet, nullSet *outcome_set.OutcomeSet, source expressions.Expression) (*PredicateSummary, error) {
+	assertions.NotNilPointer(operand)
+	assertions.NotNil(source)
+	resultType, ok := source.Type().(*types.BoolType)
+	if !ok {
+		return nil, fmt.Errorf("%w: predicate summary source must have Boolean type", value_set.ErrInvalidInput)
+	}
+	if !operand.Type().EqualsTo(trueSet.Type()) || !operand.Type().EqualsTo(nullSet.Type()) {
+		return nil, fmt.Errorf("%w: outcome sets must match the full operand Type", value_set.ErrIncompatibleTypes)
+	}
+	disjoint, err := trueSet.IsDisjointFrom(nullSet)
+	if err != nil {
+		return nil, err
+	}
+	if !disjoint {
+		return nil, fmt.Errorf("%w: True and NULL outcome regions overlap", value_set.ErrInvalidInput)
+	}
+	if resultType.Nullability() == foundation.NonNull {
+		empty, err := nullSet.IsEmpty()
+		if err != nil {
+			return nil, err
+		}
+		if !empty {
+			return nil, fmt.Errorf("%w: non-nullable result requires an empty NULL region", value_set.ErrInvalidInput)
+		}
+	}
+	return &PredicateSummary{operand: operand, trueSet: trueSet, nullSet: nullSet, resultType: resultType, source: source}, nil
 }
 
 // NewPredicateSummary checks representation consistency without traversing or

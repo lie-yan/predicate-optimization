@@ -3,10 +3,8 @@ package fact_extraction
 import (
 	"fmt"
 
-	"github.com/lie-yan/predicate-optimization/analysis/facts"
 	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
-	"github.com/lie-yan/predicate-optimization/expressions"
 	"github.com/lie-yan/predicate-optimization/foundation"
 )
 
@@ -79,38 +77,4 @@ func (p predicateOutcomes) combine(operator foundation.LogicalOperator, q predic
 		return predicateOutcomes{}, err
 	}
 	return predicateOutcomes{trueSet, nullSet}, nil
-}
-
-// legacySummary bridges outcome algebra to the current restricted constructor.
-// Non-null NULL outcomes cannot be discarded to fit the legacy representation.
-// Remove this bridge when all consumers support generalized summary construction.
-func (p predicateOutcomes) legacySummary(operand *expressions.ReferenceExpression, source expressions.Expression) (*facts.PredicateSummary, error) {
-	if !p.trueSet.Type().EqualsTo(operand.Type()) || !p.nullSet.Type().EqualsTo(operand.Type()) {
-		return nil, fmt.Errorf("%w: outcome sets must match the operand universe", value_set.ErrIncompatibleTypes)
-	}
-	disjoint, err := p.trueSet.IsDisjointFrom(p.nullSet)
-	if err != nil {
-		return nil, err
-	}
-	if !disjoint {
-		return nil, fmt.Errorf("%w: overlapping True and NULL outcomes", value_set.ErrInvalidInput)
-	}
-	empty, err := p.nullSet.NonNullValues().IsEmpty()
-	if err != nil {
-		return nil, err
-	}
-	if !empty {
-		return nil, fmt.Errorf("%w: non-null NULL outcomes require generalized summaries", value_set.ErrUnsupported)
-	}
-	nullTruth := foundation.Optional[foundation.TruthValue]{}
-	if operand.Type().Nullability() == foundation.MayNull {
-		truth := foundation.False
-		if p.trueSet.IncludesNull() {
-			truth = foundation.True
-		} else if p.nullSet.IncludesNull() {
-			truth = foundation.Null
-		}
-		nullTruth = foundation.Some(truth)
-	}
-	return facts.NewPredicateSummary(operand, p.trueSet.NonNullValues(), nullTruth, source)
 }

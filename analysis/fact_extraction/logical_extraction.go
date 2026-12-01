@@ -97,5 +97,5 @@ func (e *ScalarExtractor) extractLogical(node *expressions.LogicalExpression) (*
 			return nil, err
 		}
 	}
-	return combined.legacySummary(operand, node)
+	return facts.NewPredicateSummaryFromOutcomes(operand, combined.trueSet, combined.nullSet, node)
 }

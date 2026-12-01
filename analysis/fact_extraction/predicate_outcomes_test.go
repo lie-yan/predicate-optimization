@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lie-yan/predicate-optimization/analysis/facts"
 	"github.com/lie-yan/predicate-optimization/analysis/outcome_set"
 	"github.com/lie-yan/predicate-optimization/analysis/value_set"
 	finite "github.com/lie-yan/predicate-optimization/analysis/value_set/equatable_value_set"
@@ -129,22 +130,22 @@ func TestOutcomeAlgebraExhaustiveTruthAssignments(t *testing.T) {
 	}
 }
 
-func TestOutcomeLegacyBridgeRejectsGeneralizedAndInvalidRegions(t *testing.T) {
+func TestOutcomeSummaryConstruction(t *testing.T) {
 	typ, err := types.NewBoolType(foundation.MayNull)
 	requireOutcome(t, typ, err)
 	id, err := ids.NewColumnID("outcome", "x")
 	column := requireOutcome(t, id, err)
 	ref, err := expressions.NewReferenceExpression(column, typ, "x")
 	requireOutcome(t, ref, err)
-	// Code 2 assigns NULL to non-null false input; it cannot fit the legacy summary.
+	// Code 2 assigns NULL to non-null false input; direct construction preserves it.
 	p, _ := outcomeFixture(t, typ, 2)
-	if summary, err := p.legacySummary(ref, ref); summary != nil || !errors.Is(err, value_set.ErrUnsupported) {
-		t.Fatal("bridge silently discarded non-null NULL outcomes", err)
+	if summary, err := facts.NewPredicateSummaryFromOutcomes(ref, p.trueSet, p.nullSet, ref); err != nil || summary.NullOutcomeSet() != p.nullSet {
+		t.Fatal("generalized summary lost NULL outcomes", err)
 	}
 	// Code 13 assigns True to every input; using it for both regions overlaps.
 	p, _ = outcomeFixture(t, typ, 13)
-	if summary, err := (predicateOutcomes{p.trueSet, p.trueSet}).legacySummary(ref, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
-		t.Fatal("bridge admitted overlapping regions", err)
+	if summary, err := facts.NewPredicateSummaryFromOutcomes(ref, p.trueSet, p.trueSet, ref); summary != nil || !errors.Is(err, value_set.ErrInvalidInput) {
+		t.Fatal("constructor admitted overlapping regions", err)
 	}
 	if _, err := p.combine(foundation.Not, p); !errors.Is(err, value_set.ErrInvalidInput) {
 		t.Fatal("binary helper admitted NOT", err)

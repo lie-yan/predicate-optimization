@@ -214,5 +214,5 @@ func comparisonSummary(operand *expressions.ReferenceExpression, set value_set.V
 	if err != nil {
 		return nil, err
 	}
-	return (predicateOutcomes{trueSet, nullSet}).legacySummary(operand, source)
+	return facts.NewPredicateSummaryFromOutcomes(operand, trueSet, nullSet, source)
 }

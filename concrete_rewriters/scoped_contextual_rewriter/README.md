@@ -206,6 +206,59 @@ An absent conclusion is reserved for fixed logical cleanup. The constructor chec
 
 `NewRewriteResult` copies its step slice and every retained path. Parents include evidence only from accepted children. A rejected child can return its original expression with no tentative steps, leaving independently retained sibling results intact. Record tests cover ownership rules; attempt traversal implements child traversal and rollback. Rebuilding a parent without an additional local simplification needs no new step.
 
+## Exact outcome sets and nullable equivalence
+
+The completed representation refactor stores parallel exact input regions for a predicate P over one operand:
+
+```text
+T(P) = inputs where P is True
+N(P) = inputs where P is NULL
+F(P) = U − (T(P) ∪ N(P))
+```
+
+U is the operand's full declared universe, including NULL exactly when its Type allows it. These are sets of operand inputs, not Boolean results. [InputValueSet](../../analysis/input_value_set/README.md) combines a non-null ValueSet with a separate NULL-input membership bit and retains the full universe Type. Excluding NULL from a set does not narrow that Type. A non-null input may belong to N(P); errors and unavailable analysis never count as NULL outcomes.
+
+[PredicateSummary](../../analysis/facts/README.md) stores disjoint T/N regions tied to the original operand and source. Bool! results require empty N; Bool? results may also have empty N. Construction checks representation; extraction must establish exactness. Equal set Types do not establish equal operands. Unsupported analysis, operational errors, empty regions and missing evidence remain distinct.
+
+For exact summaries on the same operand, three-valued composition obeys:
+
+| Expression | True region | NULL region |
+| --- | --- | --- |
+| NOT P | F(P) | N(P) |
+| P AND Q | T(P) ∩ T(Q) | `(N(P) ∩ (T(Q) ∪ N(Q))) ∪ (N(Q) ∩ T(P))` |
+| P OR Q | T(P) ∪ T(Q) | `(N(P) ∩ (F(Q) ∪ N(Q))) ∪ (N(Q) ∩ F(P))` |
+
+In an established operand universe, True has T=U/N=empty, False has both empty, and NULL has T=empty/N=U. NOT cannot use the complement of T alone because that includes NULL outcomes. Complement uses the declared universe; restriction to a contextual domain D uses intersection. Mixed operands cannot be projected independently without losing correlations.
+
+`NullTruth()` remains a derived query for the NULL input, not a description of all NULL-producing inputs. [Scalar reconstruction](../../analysis/reconstruction/README.md) first proves that N has no non-null members; otherwise it declines rather than reconstructing only T. Generalized summaries do not automatically admit null checks, NULL-containing membership or arbitrary functions into extraction.
+
+For `G AND E -> G AND E'`, whole-region equivalence requires:
+
+| Guard outcome | Required relation |
+| --- | --- |
+| True | E and E' have identical True/False/NULL results. |
+| False | The retained G makes both conjunctions False. |
+| NULL | E is False exactly when E' is False. |
+
+With original inputs D, derive `D_T = D ∩ T(G)` and `D_N = D ∩ N(G)` independently. Where E/E' have exact same-operand summaries, the general criterion is equality of their T and N regions within D_T and equality of their F regions within D_N. The implemented sufficient rule for `G AND P AND R -> G AND R` is narrower:
+
+```text
+D_T ⊆ T(P)
+D_N ∩ F(P) = empty
+```
+
+At G=NULL, P may vary between True and NULL: either way, both regions are False exactly when the arbitrary retained R is False. Thus R need not have a scalar summary. A proved empty D_N makes its obligation vacuous; unavailable evidence does not. Evaluation omission remains a separate full-domain requirement, even on guard-False/NULL inputs.
+
+For nullable x, these counterexamples delimit the rule:
+
+| Source | Unsafe change and reason |
+| --- | --- |
+| `x IN [1] AND x == 2` | Replacing the region by False changes NULL at x=NULL. |
+| `x IN [1] AND x IS NOT NULL` | Dropping the null check changes False to NULL at x=NULL; the check is also outside current extraction admission. |
+| `x IN [1] AND NOT(A AND x IN [1, 2])` | Substituting inside NOT to obtain `x IN [1] AND NOT A` changes NULL to False at x=NULL, A=True. |
+
+Whole exact NOT/OR conjuncts may qualify for neutralization, but their descendants cannot reuse this certificate. Richer whole-region proofs and combined guards remain future work.
+
 ## Nullable conjunct certificates
 
 `NewConjunctCertificate(context, target, trueEvidence, nullEvidence)` checks both semantic obligations for neutralizing one complete conjunct under a retained nullable guard:
@@ -219,7 +272,7 @@ Certificate construction validates the occurrence and both branch obligations. S
 
 `ConjunctCertificate` is immutable semantic evidence with derivation kind `NullableConjunctNeutralization`. Existing steps explicitly distinguish `UniformTruthSubstitution` from `UnconditionalCleanup`. A nullable certificate is never encoded by an absent step conclusion.
 
-`ProveConjunct` now extracts the complete original target, proves both branch obligations, and checks `CanOmit` over the original full declared domain before producing an exact-Type True literal. Unsupported analysis, a different operand, an unproved obligation or omission refusal declines the target. Operational errors propagate. `NewConjunctStep` binds the certificate to its exact owner, target path and True replacement; an equal shared object at another path cannot reuse that certificate. Steps carry the explicit nullable derivation kind and certificate rather than a uniform-truth conclusion.
+`ProveConjunct` extracts the complete original target, uses `ProveTrue` for the True branch and `ProveNonFalse` for a reachable NULL branch, and checks `CanOmit` over the original full declared domain before producing an exact-Type True literal. Unsupported analysis, a different operand, an unproved obligation or omission refusal declines the target. Operational errors propagate. `NewConjunctStep` binds the certificate to its exact owner, target path and True replacement; an equal shared object at another path cannot reuse that certificate. Steps carry the explicit nullable derivation kind and certificate rather than a uniform-truth conclusion.
 
 `RewriteConjuncts` builds a tentative nullable region in stored order. It first attempts whole-conjunct neutralization, then descends only through AND nodes. A declined NOT, OR or call remains whole. The guard and its ancestors remain protected from substitution, and rebuilt AND nodes retain their arity and order after the existing changed-children check. Rejected rebuilds discard their child evidence; errors return no partial tree or steps. Neutral True literals remain for a separate cleanup pass.
 
@@ -617,7 +670,7 @@ With nullable article_type, neither pass changes the fixture. For article_type=N
 From the repository root:
 
 ```sh
-go test ./examples/... -run '^Example_scopedContextualRewriting$' -v
+go test -tags dynamic,test -gcflags='all=-N -l' ./examples/... -run '^Example_scopedContextualRewriting$' -v
 ```
 
 The example uses the standard testbed provider and stable complete bindings. Production providers must satisfy the same documented complete-domain execution and null-policy preconditions; handles remain paired with their contexts. No premise, path, engine record or eligibility interface is supplied by the caller. This is one contextual pass followed by one cleanup pass, with no implicit fixed-point iteration.
@@ -644,8 +697,8 @@ The example uses the standard testbed provider and stable complete bindings. Pro
 From the repository root:
 
 ```sh
-go test ./concrete_rewriters/scoped_contextual_rewriter/...
-go test -tags debug ./concrete_rewriters/scoped_contextual_rewriter/...
+go test -tags dynamic,test -gcflags='all=-N -l' ./concrete_rewriters/scoped_contextual_rewriter/...
+go test -tags dynamic,test,debug -gcflags='all=-N -l' ./concrete_rewriters/scoped_contextual_rewriter/...
 ```
 
 The debug tag enables the shared nil-precondition assertions. `make check` runs lint and the full suite in both configurations, using the configured linter.
@@ -665,3 +718,43 @@ Input domains and scoped conclusions retain `OutcomeAssumption` records. The exi
 [Provider boundary tests](tests/provider_boundaries_test.go) cover both operand nullabilities, late failures after earlier progress, clean retries and retained evaluation failures on all three guard outcomes. [Touchstone tests](tests/touchstone_test.go) preserve the non-nullable expected reduction and nullable counterexamples while demonstrating safe removal of a duplicate nullable guard. These are local semantic fixtures, not live Milvus or query-latency validation.
 
 The stable `BenchmarkScopedOutcomeBaseline` workloads measure optimizer work only. Nullable redundancy now reduces, while nullable contradiction still declines after analysis. Pre-Phase-B nullable timings measured early exclusion, so they are not equivalent-work comparisons. The local phase-gate run also found 6–17% higher non-null optimizer medians versus pre-Phase-B `465f861`; performance remains a follow-up opportunity rather than a claim of this feature.
+
+## Implementation and performance record
+
+Phase A completed the behavior-preserving parallel T/N representation refactor (`e4d3ff6`); Phase B enabled nullable selection (`a652e56`) and completed composition/boundary validation (`df21140`). The final API uses full `InputValueSet` regions, `RestrictToOutcome`, outcome-labeled assumptions, `ProveUniformTruth`, and distinct `KnownNonFalse` evidence. The transitional `RestrictToTrue` wrapper was removed. Certificate construction and final acceptance perform full validation; step construction checks binding and exact-Type replacement, while traversal completion records its owner.
+
+The 2026-12-01 validation records report full `make check` passing with Go 1.26.1 and golangci-lint v2.11.3, including normal/debug lint and tests, plus explicit `dynamic,test,debug` analysis, rewriter, examples and touchstone suites with `-gcflags='all=-N -l'`. This is historical validation, not a new test run for this documentation consolidation. Additional coverage includes exhaustive small input-domain subsets, three-valued algebra, generalized non-null NULL regions, mismatched Types/operands, unreachable branches, assumption ownership, and injected set-operation errors.
+
+Implemented performance follow-ups preserve checked construction, provider failures and immutable ownership:
+
+| Change | Retained contract / measured allocation effect |
+| --- | --- |
+| Direct finite self-difference/disjointness (`c1bfac3`) and subset/equality (`6942689`) | Use normalized entry overlap and finite-universe coverage instead of temporary sets. Preserve Type checks, receiver factories and mixed-representation dispatch. Saved 6/8 allocations in redundant/nested workloads, then 7 in each. |
+| Fixed unsupported-form error reuse (`22efe60`) | Same error wrapping and classification; saved 6 allocations in the nested workload. |
+| Non-copying child access (included in `465f861`) | Use ChildCount/ChildAt while retaining owned proposed children and rollback; saved 1/3 allocations in redundant/nested workloads. |
+| Immutable assumption reuse (`bea2c65`) | Internal sharing and AssumptionCount/AssumptionAt avoid copies; constructors and Assumptions() retain defensive ownership. Saved 7 allocations for non-null cases, 16 for nullable success and 22 for contradiction. |
+| Skip unchanged-result size scans (`5d87ca8`) | Identity shortcut runs only after semantic validation; stale evidence still fails. Saved 8 allocations/384 bytes for declined nullable contradiction. |
+| TRUE-only query (`301f2bd`) | ProveTrue validates association, emptiness and True-subset only; no unnecessary NULL/FALSE classification. Empty inputs yield Unreachable. General uniform-query error behavior stays intact. Saved 10 allocations/544 bytes for contradiction. |
+| Finite-array empty-operation reuse (`23f29f2`) | Share immutable entries for union with empty and difference from empty; preserve receiver Type/factory/polarity and defensive public copies. Saved 1 allocation per non-null case and 2 per nullable case. |
+
+Allocation savings above come from separate before/after experiments and must not be added to timing percentages. The latest retained measurements, after finite-array reuse at `23f29f2`, were:
+
+| Workload | Contextual ns/op | B/op | Allocs/op | Contextual + cleanup ns/op | B/op | Allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NonNullRedundant | 2231 | 2600 | 64 | 2397 | 2696 | 67 |
+| NonNullNested | 3844 | 3960 | 92 | 3999 | 4088 | 97 |
+| NullableRedundant | 2834 | 3120 | 83 | 2948 | 3216 | 86 |
+| NullableContradiction | 3078 | 3640 | 97 | 3243 | 3768 | 101 |
+
+Protocol: Go 1.26.1, Apple M5 darwin/arm64, normal compiler optimizations, `dynamic,test`, one CPU, five alternating 200 ms samples per revision after builds/tests finished. These are medians from the unchanged [BenchmarkScopedOutcomeBaseline](tests/outcome_baseline_benchmark_test.go) workloads; input construction/validation is outside the timer. Benchmark assertions check result Type, source immutability and zero optimization-time evaluation. They establish local optimizer costs, not statistical significance or live query-execution gains. Earlier no-optimization and pre-nullable measurements are different baselines; do not present them as current equivalent-work comparisons.
+
+To repeat semantic validation from the repository root with the installed toolchain/linter:
+
+```sh
+GOFLAGS='-tags=dynamic,test "-gcflags=all=-N -l"' make check
+go test -tags dynamic,test,debug -gcflags='all=-N -l' ./analysis/... ./concrete_rewriters/scoped_contextual_rewriter/... ./examples/... ./testbed/touchstone/...
+```
+
+For comparable optimizer timing, build separate revision binaries before measuring, use normal compiler optimizations, and alternate runs with `-test.run='^$' -test.bench=BenchmarkScopedOutcomeBaseline -test.benchtime=200ms -test.cpu=1 -test.benchmem`. Keep profiling separate from timing. The consolidation retains the conclusions and protocol rather than the working directory's raw profiles, samples, collectors and prototype patches.
+
+Remaining performance leads require fresh measurement: build restriction dependencies once while preserving deduplication and sibling isolation; delay proposed-child allocation until the first change; consider a small local measurement stack with heap fallback and large/deep/shared-tree coverage. InputValueSet layout changes need an explicit identity/ownership review. Region-local extraction reuse needs a provider-contract review because repeated inspection and late failures are observable. Testbed handle interning would be provider-specific, not a general optimizer gain. A local extraction-buffer prototype showed no allocation benefit; Type-normalization and measurement-stack prototypes were exploratory, not shipped by these records. No cross-run cache or weaker proof validation is justified by these measurements.

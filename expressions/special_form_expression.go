@@ -12,6 +12,7 @@ import (
 // SpecialFormExpression stores a form, explicit result Type and ordered
 // expression arguments. Form-specific contracts govern argument roles.
 // IN supports uniform argument types, including composite types.
+// IS_NULL accepts one argument of any type and returns nonnullable Bool.
 // Use NewSpecialFormExpression; zero is invalid.
 type SpecialFormExpression struct {
 	form      foundation.SpecialForm
@@ -38,6 +39,14 @@ func NewSpecialFormExpression(form foundation.SpecialForm, resultType types.Type
 	case foundation.SpecialFormIn:
 		if err := validateInArguments(resultType, arguments); err != nil {
 			return nil, err
+		}
+	case foundation.SpecialFormIsNull:
+		if len(arguments) != 1 {
+			return nil, fmt.Errorf("IS_NULL requires exactly one argument")
+		}
+		boolean, ok := resultType.(*types.BoolType)
+		if !ok || boolean.Nullability() != foundation.NonNull {
+			return nil, fmt.Errorf("IS_NULL result must be nonnullable Bool")
 		}
 	default:
 		return nil, fmt.Errorf("construction of special form %s is not supported", form)

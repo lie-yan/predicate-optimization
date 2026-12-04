@@ -186,3 +186,37 @@ func TestSpecialFormExpressionInvalidAndNil(t *testing.T) {
 		}()
 	}
 }
+
+func TestIsNullSpecialForm(t *testing.T) {
+	boolean := fixture(types.NewBoolType(foundation.NonNull))
+	integer := fixture(types.NewIntType(types.Int64, foundation.NonNull))
+	array := fixture(types.NewArrayType(integer, foundation.NonNull))
+	structure := fixture(types.NewStructType([]types.StructField{{Name: "items", Type: array}}, foundation.NonNull))
+	for _, typ := range []types.Type{boolean, integer, array, structure} {
+		for _, n := range []foundation.Nullability{foundation.NonNull, foundation.MayNull} {
+			target := fixture(expressions.NewReferenceExpression(fixture(columns.NewColumnID("table", "value")), fixture(typ.WithNullability(n)), "value"))
+			args := []expressions.Expression{target}
+			node := fixture(expressions.NewSpecialFormExpression(foundation.SpecialFormIsNull, boolean, args))
+			args[0] = nil
+			if node.ChildAt(0) != target || node.Type() != boolean || node.Form().String() != "IS_NULL" {
+				t.Fatal("invalid IS_NULL representation")
+			}
+			other := fixture(expressions.NewReferenceExpression(fixture(columns.NewColumnID("table", "other")), target.Type(), "other"))
+			rebuilt := fixture(node.WithChildren([]expressions.Expression{other}))
+			expected := fixture(expressions.NewSpecialFormExpression(foundation.SpecialFormIsNull, boolean, []expressions.Expression{other}))
+			if !rebuilt.EqualsTo(expected) || rebuilt.EqualsTo(node) {
+				t.Fatal("invalid reconstruction")
+			}
+			for _, bad := range [][]expressions.Expression{nil, {target, target}} {
+				if _, err := node.WithChildren(bad); err == nil {
+					t.Fatal("accepted invalid arity")
+				}
+			}
+			for _, bad := range []types.Type{integer, fixture(types.NewBoolType(foundation.MayNull))} {
+				if _, err := expressions.NewSpecialFormExpression(foundation.SpecialFormIsNull, bad, []expressions.Expression{target}); err == nil {
+					t.Fatal("accepted invalid result type")
+				}
+			}
+		}
+	}
+}
